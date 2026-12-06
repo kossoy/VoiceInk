@@ -45,4 +45,12 @@ final class FillerWordCleanupTests: XCTestCase {
             FillerWordCleanup.remove(from: input, fillers: fillers, language: "auto", recognizesRussianWord: { _ in false }),
             expected)
     }
+
+    func testRussianConsonantRestartsKeepCompoundsAndCompleteWords() {
+        let input = "Мы работаем (н-над проектом), а оно ш-- сожрало время. Он пр-- просто молчит. Блядь, где кто-нибудь видел какой-то файл? Х-хромосома, сине-зелёный, см-- дальше, слово-- пауза, `н-над`, «пр-- просто»."
+        let expected = "Мы работаем (над проектом), а оно сожрало время. Он просто молчит. Блядь, где кто-нибудь видел какой-то файл? Х-хромосома, сине-зелёный, см-- дальше, слово-- пауза, `н-над`, «пр-- просто»."
+        XCTAssertEqual(
+            FillerWordCleanup.remove(from: input, fillers: fillers, language: "auto", recognizesRussianWord: { _ in true }),
+            expected)
+    }
 }
