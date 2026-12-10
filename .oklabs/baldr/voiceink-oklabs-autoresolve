@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # voiceink-oklabs-autoresolve: resolve an upstream merge conflict of the VoiceInk fork
-# (kossoy/VoiceInk <- Beingpax/VoiceInk) with Claude Code and push it for review.
+# (BeFeast/VoiceInk <- Beingpax/VoiceInk) with Claude Code and push it for review.
 #
-# The nightly oklabs-sync workflow on GitHub merges clean upstream changes itself and stops
+# The nightly oklabs-sync workflow on Forgejo merges clean upstream changes itself and stops
 # on a conflict. This script (baldr user timer, after the nightly sync) finds such a
 # conflict, lets ~/.local/bin/oklabs-agent resolve the conflicted files and then review the
 # merge, enforces guards, and pushes ONE merge commit to oklabs/auto-resolve/<upstream sha10>.
-# GitHub then runs oklabs-test on it, and oklabs-autoresolve-pr.yml opens the PR and notes it
+# Forgejo opens the PR and requests the macOS checks on GitHub, then notes it
 # in the open oklabs-sync issue. Nothing is ever merged into main here.
 #
 # Guards (script-enforced, the agent cannot relax them):
@@ -23,11 +23,9 @@
 #   - the agent runs in oklabs-agent's bubblewrap sandbox (read-only fs, no ~/.ssh or
 #     Infisical identity, no project settings/MCP from the worktree); the push happens here
 #
-# Quiet exits: upstream already in main, clean merge (the GitHub sync handles it), an
+# Quiet exits: upstream already in main, clean merge (the nightly sync handles it), an
 # auto-resolve branch (pending PR) on origin, upstream commit attempted in the last 24 h.
-# Failure: no push, no Telegram. A repository_dispatch (oklabs-autoresolve-failed, same App
-# token) makes oklabs-autoresolve-pr.yml record the reason in the open oklabs-sync issue,
-# where the project's agents pick it up. A failed sync is never a page to Oleg.
+# Failure: report to the Forgejo oklabs-sync issue without pushing or sending Telegram.
 #
 # usage: voiceink-oklabs-autoresolve [--dry-run] [--help]
 #   --dry-run   do everything except the push and the failure report
@@ -46,18 +44,17 @@ case "${1:-}" in
     *) echo "unknown argument: $1" >&2; exit 64 ;;
 esac
 
-ORIGIN=${VIAR_ORIGIN:-https://github.com/kossoy/VoiceInk.git}
-# Push identity: GitHub App kossoy-voiceink-autoresolve (installed on kossoy/VoiceInk
-# only, contents:write). Repository ruleset keeps it out of every branch except
-# oklabs/auto-resolve/**. Key canon: Infisical services:/voiceink-autoresolve.
-APP_CLIENT_ID=${VIAR_APP_CLIENT_ID:-Iv23lia82SSjWuDu9ah2}
-APP_KEY=${VIAR_APP_KEY:-$HOME/.config/voiceink-autoresolve/app.pem}
+FORGEJO_SERVER=${VIAR_FORGEJO_SERVER_URL:-}
+FORGEJO_REPO=BeFeast/VoiceInk
+ORIGIN=${VIAR_ORIGIN:-${FORGEJO_SERVER:?Forgejo server required}/$FORGEJO_REPO.git}
+TRACKER=${VIAR_TRACKER:-$HOME/.local/libexec/voiceink-forgejo-tracker.py}
+SECRET=${VIAR_SECRET:-$HOME/.local/bin/secret}
 UPSTREAM=${VIAR_UPSTREAM:-https://github.com/Beingpax/VoiceInk.git}
 UPSTREAM_REF=${VIAR_UPSTREAM_REF:-main}
 STATE=${VIAR_STATE:-$HOME/.local/state/voiceink-oklabs}
 CACHE=${VIAR_CACHE:-$HOME/.cache/voiceink-oklabs}
 AGENT=${VIAR_AGENT:-$HOME/.local/bin/oklabs-agent}
-if [ -n "${VIAR_ORIGIN:-}${VIAR_STATE:-}" ]; then REPORT=${VIAR_REPORT:-0}; else REPORT=${VIAR_REPORT:-1}; fi
+if [ -n "$FORGEJO_SERVER" ]; then REPORT=${VIAR_REPORT:-1}; else REPORT=${VIAR_REPORT:-0}; fi
 # Paths exported from origin/main for the checks; keep in step with oklabs-test.yml.
 TRUSTED_PATHS=(.oklabs Package.swift)
 MAX_ATTEMPTS=3
@@ -76,21 +73,27 @@ th() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g
 exec 9>"$STATE/autoresolve.lock"
 flock -n 9 || { echo "another run holds $STATE/autoresolve.lock" >&2; exit 0; }
 
-report() { # reason -> repository_dispatch; the workflow files it in the oklabs-sync issue
-    local reason=$1 payload token code
+forgejo_token() { "$SECRET" get services /forgejo OKLABS_BOT_PAT; }
+
+forgejo_git() {
+    if [ -z "$FORGEJO_SERVER" ]; then git "$@"; return; fi
+    local token
+    token=$(forgejo_token) || return
+    FORGEJO_TOKEN="$token" git -c credential.helper= \
+        -c 'credential.helper=!f() { if [ "$1" = get ]; then printf "username=oklabs-bot\npassword=%s\n" "$FORGEJO_TOKEN"; fi; }; f' "$@"
+}
+
+report() { # reason -> Forgejo sync issue
+    local reason=$1 token
     if [ "$DRY" = 1 ] || [ "$REPORT" != 1 ]; then log "failure report off (dry run or test)"; return 0; fi
-    payload=$(UPS=$U SUBJ=$SUBJ FILES="${CONFLICTED[*]}" REASON=$reason RUNID=$RUN python3 -I -c '
-import json, os
-print(json.dumps({"event_type": "oklabs-autoresolve-failed", "client_payload": {
-    "upstream": os.environ["UPS"], "subject": os.environ["SUBJ"][:200],
-    "files": os.environ["FILES"], "reason": os.environ["REASON"][:300], "run": os.environ["RUNID"]}}))')
-    token=$("$HOME/.local/bin/gh-app-token" "$APP_CLIENT_ID" "$APP_KEY" kossoy/VoiceInk 2>>"$RUNLOG") || token=""
-    [ -n "$token" ] || { log "WARN report: no GitHub App token"; return 0; }
-    code=$(printf 'header = "Authorization: Bearer %s"\n' "$token" |
-        curl -sS -m 20 --retry 3 --retry-delay 10 -K - -o /dev/null -w '%{http_code}' \
-            -H 'Accept: application/vnd.github+json' -X POST --data "$payload" \
-            "https://api.github.com/repos/kossoy/VoiceInk/dispatches") || code=000
-    if [ "$code" = 204 ]; then log "failure reported to GitHub (repository_dispatch)"; else log "WARN report failed: HTTP $code"; fi
+    token=$(forgejo_token 2>>"$RUNLOG") || { log "WARN report: no Forgejo token"; return 0; }
+    if FORGEJO_TOKEN="$token" FORGEJO_SERVER_URL="$FORGEJO_SERVER" FORGEJO_REPOSITORY="$FORGEJO_REPO" \
+        UPSTREAM="$U" SUBJECT="$SUBJ" FILES="${CONFLICTED[*]}" REASON="$reason" RESOLVER_RUN="$RUN" \
+        python3 -I "$TRACKER" resolver-failed >>"$RUNLOG" 2>&1; then
+        log "failure reported to Forgejo"
+    else
+        log "WARN report failed; see $RUNLOG"
+    fi
 }
 
 U="" SUBJ="" CONFLICTED=()
@@ -113,7 +116,7 @@ git -C "$REPO" remote set-url upstream "$UPSTREAM"
 git -C "$REPO" config user.name "Oleg Kossoy"
 git -C "$REPO" config user.email "51094+kossoy@users.noreply.github.com"
 git -C "$REPO" worktree prune
-if ! git -C "$REPO" fetch -q --no-tags origin "+refs/heads/main:refs/remotes/origin/main" 2>>"$RUNLOG" ||
+if ! forgejo_git -C "$REPO" fetch -q --no-tags origin "+refs/heads/main:refs/remotes/origin/main" 2>>"$RUNLOG" ||
     ! git -C "$REPO" fetch -q --no-tags upstream "+refs/heads/$UPSTREAM_REF:refs/remotes/upstream/main" 2>>"$RUNLOG"; then
     # Network trouble is not worth a message: the next run tries again.
     log "fetch failed; next run tries again ($(tail -n 1 "$RUNLOG"))"
@@ -134,11 +137,11 @@ set -e
 [ "$mt" -le 1 ] || fail "git merge-tree failed (exit $mt)"
 MT=$(printf '%s\n' "$MT_OUT" | head -1)
 if [ "$mt" = 0 ]; then
-    log "upstream ${U:0:10} merges cleanly into main ${M:0:10}; the GitHub sync handles it"; rm -f "$RUNLOG"; exit 0
+    log "upstream ${U:0:10} merges cleanly into main ${M:0:10}; the nightly sync handles it"; rm -f "$RUNLOG"; exit 0
 fi
 mapfile -t CONFLICTED < <(printf '%s\n' "$MT_OUT" | tail -n +2 | sed '/^$/d' | sort -u)
 set +e
-PENDING=$(git -C "$REPO" ls-remote origin "refs/heads/$PREFIX*" 2>>"$RUNLOG")
+PENDING=$(forgejo_git -C "$REPO" ls-remote origin "refs/heads/$PREFIX*" 2>>"$RUNLOG")
 rc=$?
 set -e
 if [ "$rc" != 0 ]; then log "ls-remote failed; next run tries again"; exit 0; fi
@@ -308,10 +311,6 @@ if [ "$NO_PUSH" = 1 ]; then
     log "no push (dry run/test): candidate ${C:0:10} kept as refs/autoresolve/$RUN in $REPO"
     exit 0
 fi
-# Fresh 1 h installation token per push; passed to git through GIT_ASKPASS env only.
-GH_APP_TOKEN=$("$HOME/.local/bin/gh-app-token" "$APP_CLIENT_ID" "$APP_KEY" kossoy/VoiceInk 2>>"$RUNLOG") ||
-    fail "GitHub App token unavailable (key $APP_KEY)"
-GH_APP_TOKEN=$GH_APP_TOKEN GIT_ASKPASS=$HOME/.local/bin/gh-app-askpass GIT_TERMINAL_PROMPT=0 \
-    git -c credential.helper= push -q --force-with-lease="refs/heads/$BRANCH:" origin "$C:refs/heads/$BRANCH" >>"$RUNLOG" 2>&1 ||
+forgejo_git push -q --force-with-lease="refs/heads/$BRANCH:" origin "$C:refs/heads/$BRANCH" >>"$RUNLOG" 2>&1 ||
     fail "push of $BRANCH rejected"
 log "pushed $BRANCH = ${C:0:10}; oklabs-autoresolve-pr.yml opens the PR"

@@ -1,0 +1,48 @@
+name: oklabs-autoresolve-pr
+
+on:
+  push:
+    branches: ['oklabs/auto-resolve/**']
+  pull_request_target:
+    types: [closed]
+
+jobs:
+  open:
+    if: vars.VOICEINK_FORGEJO_ACTIVE == 'true' && github.event_name == 'push' && !github.event.deleted
+    runs-on: light
+    timeout-minutes: 5
+    steps:
+      - uses: https://code.forgejo.org/actions/checkout@v4
+        with:
+          ref: main
+          path: trusted
+          persist-credentials: false
+      - uses: https://code.forgejo.org/actions/checkout@v4
+        with:
+          fetch-depth: 2
+          path: candidate
+          persist-credentials: false
+      - name: Open the resolver pull request
+        working-directory: candidate
+        env:
+          FORGEJO_TOKEN: ${{ secrets.VOICEINK_FORGEJO_BOT_TOKEN }}
+          HEAD_REF: ${{ github.ref_name }}
+        run: python3 ../trusted/.oklabs/ci/forgejo-tracker.py open-resolver-pr
+
+  cleanup:
+    if: >-
+      vars.VOICEINK_FORGEJO_ACTIVE == 'true' && github.event_name == 'pull_request_target' &&
+      !github.event.pull_request.merged && github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'oklabs/auto-resolve/')
+    runs-on: light
+    timeout-minutes: 5
+    steps:
+      - uses: https://code.forgejo.org/actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Delete the closed resolver branch
+        env:
+          FORGEJO_TOKEN: ${{ secrets.VOICEINK_FORGEJO_BOT_TOKEN }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: python3 .oklabs/ci/forgejo-tracker.py delete-resolver-branch

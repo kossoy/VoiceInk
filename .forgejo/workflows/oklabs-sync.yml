@@ -1,0 +1,124 @@
+name: oklabs-sync
+
+on:
+  schedule:
+    - cron: '17 1 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Merge and report with no remote writes
+        type: boolean
+        default: true
+
+concurrency:
+  group: oklabs-sync
+  cancel-in-progress: false
+
+env:
+  DRY_RUN: ${{ (vars.VOICEINK_FORGEJO_ACTIVE != 'true' || inputs.dry_run == true) && 'true' || 'false' }}
+
+jobs:
+  prepare:
+    runs-on: light
+    timeout-minutes: 15
+    outputs:
+      changed: ${{ steps.prepare.outputs.changed }}
+      main: ${{ steps.prepare.outputs.main }}
+      old_upstream: ${{ steps.prepare.outputs.old_upstream }}
+      new_upstream: ${{ steps.prepare.outputs.new_upstream }}
+      candidate: ${{ steps.prepare.outputs.candidate }}
+    steps:
+      - uses: https://code.forgejo.org/actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.VOICEINK_FORGEJO_BOT_TOKEN }}
+      - name: Prepare and check the merge candidate
+        id: prepare
+        shell: bash
+        env:
+          FORGEJO_TOKEN: ${{ secrets.VOICEINK_FORGEJO_BOT_TOKEN }}
+        run: |
+          T=$(mktemp -d)
+          trap 'rm -rf "$T"' EXIT
+          cp .oklabs/ci/{sync.sh,forgejo-tracker.py,check-fork-contracts.py,fork-contracts.json} "$T/"
+          export SYNC_RESULT="$T/result" SYNC_CONTRACT_GUARD="$T/check-fork-contracts.py"
+          if ! bash "$T/sync.sh"; then
+            python3 "$T/forgejo-tracker.py" sync-failed
+            exit 1
+          fi
+
+  validate:
+    needs: prepare
+    if: vars.VOICEINK_FORGEJO_ACTIVE == 'true' && inputs.dry_run != true && needs.prepare.outputs.changed == 'true'
+    runs-on: light
+    timeout-minutes: 95
+    steps:
+      - uses: https://code.forgejo.org/actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.main }}
+          path: trusted
+          persist-credentials: false
+      - uses: https://code.forgejo.org/actions/checkout@v4
+        with:
+          ref: oklabs/upstream-sync
+          path: candidate
+          persist-credentials: false
+      - name: Gate the exact upstream candidate on macOS
+        working-directory: candidate
+        shell: bash
+        env:
+          APP_CLIENT_ID: ${{ secrets.VOICEINK_MIRROR_APP_CLIENT_ID }}
+          APP_KEY_B64: ${{ secrets.VOICEINK_MIRROR_APP_PRIVATE_KEY_B64 }}
+          GITHUB_READ_TOKEN: ${{ secrets.VOICEINK_GITHUB_READ_TOKEN }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.candidate }}
+        run: MIRROR_BRANCH="ci/upstream-${SOURCE_SHA:0:12}" bash ../trusted/.oklabs/ci/github-check.sh
+
+  promote:
+    needs: [prepare, validate]
+    if: needs.validate.result == 'success'
+    runs-on: light
+    timeout-minutes: 10
+    steps:
+      - uses: https://code.forgejo.org/actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.main }}
+          fetch-depth: 0
+          token: ${{ secrets.VOICEINK_FORGEJO_BOT_TOKEN }}
+      - name: Promote only the checked SHA
+        env:
+          SYNC_PHASE: promote
+          SYNC_EXPECTED_MAIN: ${{ needs.prepare.outputs.main }}
+          SYNC_EXPECTED_UPSTREAM: ${{ needs.prepare.outputs.old_upstream }}
+          SYNC_NEW_UPSTREAM: ${{ needs.prepare.outputs.new_upstream }}
+          SYNC_CANDIDATE: ${{ needs.prepare.outputs.candidate }}
+        run: bash .oklabs/ci/sync.sh
+
+  report:
+    needs: [prepare, validate, promote]
+    if: always() && vars.VOICEINK_FORGEJO_ACTIVE == 'true' && inputs.dry_run != true
+    runs-on: light
+    timeout-minutes: 5
+    steps:
+      - uses: https://code.forgejo.org/actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Close or report the sync issue
+        shell: bash
+        env:
+          FORGEJO_TOKEN: ${{ secrets.VOICEINK_FORGEJO_BOT_TOKEN }}
+          PREPARE_RESULT: ${{ needs.prepare.result }}
+          VALIDATE_RESULT: ${{ needs.validate.result }}
+          PROMOTE_RESULT: ${{ needs.promote.result }}
+          CHANGED: ${{ needs.prepare.outputs.changed }}
+        run: |
+          if [[ "$PREPARE_RESULT" == success && ( "$CHANGED" != true || "$PROMOTE_RESULT" == success ) ]]; then
+              python3 .oklabs/ci/forgejo-tracker.py close-sync
+          elif [[ "$PREPARE_RESULT" == success || "$PREPARE_RESULT" == cancelled ]]; then
+              T=$(mktemp -d)
+              trap 'rm -rf "$T"' EXIT
+              export SYNC_RESULT="$T/result"
+              printf 'prepare=%s\nmacOS=%s\npromotion=%s\n' "$PREPARE_RESULT" "$VALIDATE_RESULT" "$PROMOTE_RESULT" > "$SYNC_RESULT"
+              python3 .oklabs/ci/forgejo-tracker.py sync-failed
+          fi

@@ -1,0 +1,52 @@
+name: macos-gate
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+concurrency:
+  group: macos-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    if: vars.VOICEINK_FORGEJO_ACTIVE == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: light
+    timeout-minutes: 95
+    env:
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: https://code.forgejo.org/actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted
+          persist-credentials: false
+      - uses: https://code.forgejo.org/actions/checkout@v4
+        with:
+          ref: refs/pull/${{ github.event.pull_request.number }}/head
+          path: candidate
+          persist-credentials: false
+      - name: Report pending macOS checks
+        env:
+          FORGEJO_TOKEN: ${{ secrets.VOICEINK_FORGEJO_BOT_TOKEN }}
+        run: python3 trusted/.oklabs/ci/forgejo-tracker.py status "$SOURCE_SHA" pending
+      - name: Publish the candidate and check the GitHub run
+        id: checks
+        working-directory: candidate
+        shell: bash
+        env:
+          APP_CLIENT_ID: ${{ secrets.VOICEINK_MIRROR_APP_CLIENT_ID }}
+          APP_KEY_B64: ${{ secrets.VOICEINK_MIRROR_APP_PRIVATE_KEY_B64 }}
+          GITHUB_READ_TOKEN: ${{ secrets.VOICEINK_GITHUB_READ_TOKEN }}
+        run: |
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ && "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          MIRROR_BRANCH="ci/pr-$PR_NUMBER-${SOURCE_SHA:0:12}" bash ../trusted/.oklabs/ci/github-check.sh
+      - name: Report the result on Forgejo
+        if: always() && !cancelled()
+        env:
+          FORGEJO_TOKEN: ${{ secrets.VOICEINK_FORGEJO_BOT_TOKEN }}
+          CHECK_URL: ${{ steps.checks.outputs.url }}
+          CHECK_RESULT: ${{ steps.checks.outcome == 'success' && 'success' || 'failure' }}
+        run: python3 trusted/.oklabs/ci/forgejo-tracker.py status "$SOURCE_SHA" "$CHECK_RESULT"
