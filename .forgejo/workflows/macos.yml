@@ -39,7 +39,6 @@ jobs:
         env:
           APP_CLIENT_ID: ${{ secrets.VOICEINK_MIRROR_APP_CLIENT_ID }}
           APP_KEY_B64: ${{ secrets.VOICEINK_MIRROR_APP_PRIVATE_KEY_B64 }}
-          GITHUB_READ_TOKEN: ${{ secrets.VOICEINK_GITHUB_READ_TOKEN }}
         run: |
           [[ "$PR_NUMBER" =~ ^[0-9]+$ && "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
           MIRROR_BRANCH="ci/pr-$PR_NUMBER-${SOURCE_SHA:0:12}" bash ../trusted/.oklabs/ci/github-check.sh

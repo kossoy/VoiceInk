@@ -70,7 +70,6 @@ jobs:
         env:
           APP_CLIENT_ID: ${{ secrets.VOICEINK_MIRROR_APP_CLIENT_ID }}
           APP_KEY_B64: ${{ secrets.VOICEINK_MIRROR_APP_PRIVATE_KEY_B64 }}
-          GITHUB_READ_TOKEN: ${{ secrets.VOICEINK_GITHUB_READ_TOKEN }}
           SOURCE_SHA: ${{ needs.prepare.outputs.candidate }}
         run: MIRROR_BRANCH="ci/upstream-${SOURCE_SHA:0:12}" bash ../trusted/.oklabs/ci/github-check.sh
 

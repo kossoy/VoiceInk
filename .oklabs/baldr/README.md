@@ -1,19 +1,19 @@
 # baldr: upstream conflict auto-resolver
 
-Installed copies of what runs on baldr (Ubuntu builder, user `god`, linger on). The repo copy
-is the reference; install with:
+The resolver runs as a systemd user service on the Linux builder. Install the reference
+scripts and units from this directory and `.oklabs/ci/forgejo-tracker.py`:
 
 ```bash
-scp .oklabs/baldr/voiceink-oklabs-autoresolve .oklabs/baldr/gh-app-token .oklabs/baldr/gh-app-askpass baldr:.local/bin/
-scp .oklabs/baldr/voiceink-oklabs-autoresolve.{service,timer} baldr:.config/systemd/user/
-ssh baldr 'systemctl --user daemon-reload && systemctl --user enable --now voiceink-oklabs-autoresolve.timer'
+install -D -m 755 .oklabs/baldr/voiceink-oklabs-autoresolve ~/.local/bin/voiceink-oklabs-autoresolve
+install -D -m 644 .oklabs/ci/forgejo-tracker.py ~/.local/libexec/voiceink-forgejo-tracker.py
+install -D -m 644 .oklabs/baldr/voiceink-oklabs-autoresolve.service ~/.config/systemd/user/voiceink-oklabs-autoresolve.service
+install -D -m 644 .oklabs/baldr/voiceink-oklabs-autoresolve.timer ~/.config/systemd/user/voiceink-oklabs-autoresolve.timer
+systemctl --user daemon-reload
+systemctl --user enable --now voiceink-oklabs-autoresolve.timer
 ```
 
-Needs on baldr: `~/.local/bin/oklabs-agent` (Claude Code headless through CLIProxyAPI on
-maestro, key from Infisical `services:/forgejo/CLIPROXY_FORGEJO_CI_KEY`, shared with the
-voxtype pipeline), `~/.local/bin/secret` (Infisical), and the GitHub App key
-`~/.config/voiceink-autoresolve/app.pem` (0600; restore from Infisical
-`services:/voiceink-autoresolve/GITHUB_APP_PRIVATE_KEY_B64` with `base64 -d`). `gh-app-token`
-mints the installation token, `gh-app-askpass` hands it to git; the same token sends the
-failure `repository_dispatch` (no Telegram from baldr). Fetches are anonymous HTTPS
-(public repo). Behaviour: `.oklabs/README.md`, Sync, «Auto-resolve».
+Set `VIAR_FORGEJO_SERVER_URL` in a user-service drop-in before enabling the timer.
+The resolver needs `~/.local/bin/oklabs-agent` and `~/.local/bin/secret`. It reads the
+Forgejo bot token from Infisical `services:/forgejo/OKLABS_BOT_PAT` for authenticated Git
+operations and issue comments. The upstream fetch remains anonymous HTTPS. See Sync and
+Auto-resolve in `.oklabs/README.md`.

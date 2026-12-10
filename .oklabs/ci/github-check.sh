@@ -6,17 +6,19 @@ set -euo pipefail
 
 MIRROR_MODE=live bash "$(dirname "$0")/github-mirror.sh"
 api=https://api.github.com/repos/kossoy/VoiceInk/actions/workflows/oklabs-test.yml/runs
-headers=(-H 'Accept: application/vnd.github+json')
-if [[ -n "${GITHUB_READ_TOKEN:-}" ]]; then
-    headers+=(-K /dev/fd/3)
-fi
-
 deadline=$((SECONDS + 5400))
+refresh_at=0
+
 while (( SECONDS < deadline )); do
-    if response=$(curl -fsS --max-time 20 "${headers[@]}" --get "$api" \
+    if (( SECONDS >= refresh_at )); then
+        read_token=$(python3 "$(dirname "$0")/../baldr/gh-app-token" \
+            "$APP_CLIENT_ID" <(printf '%s' "$APP_KEY_B64" | base64 --decode) kossoy/VoiceInk --read)
+        refresh_at=$((SECONDS + 2700))
+    fi
+    if response=$(curl -fsS --max-time 20 -H 'Accept: application/vnd.github+json' -K /dev/fd/3 --get "$api" \
         --data-urlencode "branch=$MIRROR_BRANCH" --data-urlencode "head_sha=$SOURCE_SHA" \
         --data-urlencode 'event=push' --data-urlencode 'per_page=1' \
-        3< <(printf 'header = "Authorization: Bearer %s"\n' "${GITHUB_READ_TOKEN:-}")); then
+        3< <(printf 'header = "Authorization: Bearer %s"\n' "$read_token")); then
         run=$(jq -c --arg sha "$SOURCE_SHA" --arg branch "$MIRROR_BRANCH" \
             '.workflow_runs[] | select(.head_sha == $sha and .head_branch == $branch)' <<<"$response")
         if [[ -n "$run" ]]; then

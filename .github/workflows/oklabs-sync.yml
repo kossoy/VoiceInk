@@ -1,4 +1,4 @@
-# OKLabs fork: nightly sync with Beingpax/VoiceInk (plan C.3).
+# OKLabs fork: manual rollback sync with Beingpax/VoiceInk.
 # Validates a candidate before promoting its exact SHA to main/upstream.
 # Published fork history is preserved. OKLABS_SYNC_TOKEN pushes start oklabs-release; GITHUB_TOKEN
 # pushes cannot start workflows. A merge conflict fails the run and pushes nothing.
@@ -7,8 +7,6 @@
 name: oklabs-sync
 
 on:
-  schedule:
-    - cron: '17 1 * * *'   # 01:17 UTC = 03:17/04:17 Israel
   workflow_dispatch:
     inputs:
       dry_run:

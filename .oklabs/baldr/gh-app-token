@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Mint a GitHub App installation token for one repo (stdlib + openssl CLI).
 
-usage: gh-app-token <client-id> <private-key.pem> <owner/repo> [--installation-permissions]
+usage: gh-app-token <client-id> <private-key.pem> <owner/repo> [--installation-permissions|--read]
 Prints the token (valid 1 h) on stdout. Defaults to contents:write.
 """
 import base64, json, subprocess, sys, time, urllib.request
@@ -28,7 +28,12 @@ def call(method, url, token, data=None, scheme="Bearer"):
 
 inst = call("GET", f"https://api.github.com/repos/{repo}/installation", jwt)
 scope = {"repositories": [repo.split("/")[1]]}
-if sys.argv[4:] != ["--installation-permissions"]:
+mode = sys.argv[4:]
+if mode == ["--read"]:
+    scope["permissions"] = {"contents": "read"}
+elif not mode:
     scope["permissions"] = {"contents": "write"}
+elif mode != ["--installation-permissions"]:
+    sys.exit("Invalid installation-token permission mode")
 tok = call("POST", f"https://api.github.com/app/installations/{inst['id']}/access_tokens", jwt, scope)
 print(tok["token"])
