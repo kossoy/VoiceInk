@@ -382,7 +382,7 @@ launchctl bootout gui/$(id -u)/uk.oklabs.voiceink-autoupdate; launchctl disable 
 | `oklabs.managedMode` | bool, `false` | on every launch (after onboarding), make the "Scribe" mode default: the `oklabs.scribeModel` Scribe model with realtime on, language auto, no AI, no screen/selection/clipboard context; disable every other mode |
 | `oklabs.stripBracketedText` | bool, `false` | upstream's removal of `()`, `[]`, `{}` and `<tag>…</tag>` from transcripts |
 | `oklabs.applyWordReplacements` | bool, `false` | apply Dictionary → Word Replacements |
-| `oklabs.prePasteDelayMs` | int, `200` | delay before paste, clamped to 0-500 ms |
+| `oklabs.prePasteDelayMs` | int, `50` | delay before paste, clamped to 0-500 ms (default matches upstream; raise it if an app drops the first characters) |
 | `oklabs.notifyOnFailure` | bool, `true` | notification with Retry (re-transcribes, copies to the clipboard) when a transcription fails |
 | `oklabs.scribeModel` | string, `scribe_v3` | model the managed "Scribe" mode is reset to on every launch: `scribe_v3`, `scribe_v2` or `scribe_v2_medical`; anything else means `scribe_v3`. The one switch back to V2 |
 | `oklabs.scribeRealtimeModel` | string, unset | force the fork engine's live model, e.g. `scribe_v2_realtime`; unset = follow the mode's Scribe model (V3 → `scribe_v3_live`, V2 and V2 Medical → `scribe_v2_realtime`) |
