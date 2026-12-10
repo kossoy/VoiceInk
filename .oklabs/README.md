@@ -1,8 +1,11 @@
 # VoiceInk OKLabs fork
 
-`kossoy/VoiceInk` is [Beingpax/VoiceInk](https://github.com/Beingpax/VoiceInk) plus a small fork
+`BeFeast/VoiceInk` on Forgejo is [Beingpax/VoiceInk](https://github.com/Beingpax/VoiceInk) plus a fork
 layer: an ElevenLabs Scribe v2 Realtime engine ported from voxtype, verbatim-output defaults, a
 managed mode, Developer ID builds on GitHub Actions, and no Sparkle.
+
+Development, pull requests and issues live in `BeFeast/VoiceInk` on Forgejo.
+[GitHub](https://github.com/kossoy/VoiceInk) shows the mirror and publishes signed macOS releases.
 
 ## Map
 
@@ -14,9 +17,13 @@ managed mode, Developer ID builds on GitHub Actions, and no Sparkle.
 | `Package.swift`, `Tests/ScribeCoreTests`, `Tests/ScribeBenchKitTests`, `Tests/OKLabsVocabularyTests`, `Tests/OKLabsUpdaterTests` | `swift test`: unit tests, mock WebSocket scenarios, and production vocabulary/updater fork regressions |
 | `.oklabs/scribe-bench/` | `scribe-bench`, the real-voice harness (aggregate numbers only) |
 | `.oklabs/ci/` | keychain, archive, notarize, package, bench, sync and Telegram notify scripts |
-| `.github/workflows/oklabs-*.yml` | `oklabs-test`, `oklabs-release`, `oklabs-sync`, `oklabs-autoresolve-pr`, `oklabs-verify-release` |
+| `.forgejo/workflows/` | Linux checks, macOS gate, upstream sync, auto-resolve PRs and the one-way mirror |
+| `.github/workflows/oklabs-*.yml` | macOS tests, signed releases and manual rollback sync |
 
-Branches: `upstream` mirrors Beingpax `main`; `main` preserves OKLabs history and merges upstream updates.
+On Forgejo, `upstream` tracks Beingpax `main`; `main` preserves OKLabs history. The mirror
+fast-forwards GitHub `main` and publishes exact macOS candidates under `ci/`. A nightly job
+imports GitHub `oklabs-*` tags into Forgejo for reference. GitHub publishes those tags and
+continues to serve the existing updater URL.
 
 ## Flows
 
@@ -123,7 +130,7 @@ preserved. macOS may request permission once when switching from an ad-hoc build
   Apple over the network. New transient signatures go into `TRANSIENT_PATTERNS` with a test in
   `.oklabs/ci/tests/test_release_heal.py`. To reuse in another repo, copy both files and adjust
   the workflow name and the publish/verify step names in `release_heal.py`.
-- **Sync** (`oklabs-sync.yml`, nightly 01:17 UTC or manual): fetches Beingpax `main`; if it moved,
+- **Sync** (Forgejo Actions `oklabs-sync.yml`, nightly 01:17 UTC or manual): fetches Beingpax `main`; if it moved,
   merges it with existing fork history and pushes **only `oklabs/upstream-sync`**. Before touching
   `main` or the `upstream` mirror, it checks fork contracts, runs the regression and Swift tests,
   and compiles the actual app. Only the exact tested candidate SHA can then advance `upstream`
@@ -141,28 +148,26 @@ preserved. macOS may request permission once when switching from an ad-hoc build
   and macOS permissions still need a meeting smoke test after meaningful app changes.
 
   The guard also runs from a trusted pre-merge copy before the candidate push, rejecting all
-  workflow additions or edits before they can run. Preparation and promotion use the existing
-  `OKLABS_SYNC_TOKEN` (with the `workflow` scope); its `main` push starts a release.
+  workflow additions or edits before they can run. Preparation and promotion use the Forgejo
+  bot. The GitHub App mirrors the resulting `main` commit to start the signed release.
   Candidate tests and app compile receive no signing or promotion secrets.
   Unchanged upstream = no-op. Rewritten upstream
   history is rejected for manual review. **A merge conflict aborts, pushes nothing and fails
   the run**. Failed contracts, tests or build leave `main` and the mirror untouched; the rejected
   candidate, if already pushed, remains available for investigation. The run summary and the `oklabs-sync` issue report failures;
   the last good release stays `latest`. Manual runs take `dry_run` (merge preview without
-  pushing or running candidate validation) and a test-only `upstream_ref` (`owner/repo:ref`).
+  pushing or running candidate validation). GitHub's manual sync is reserved for rollback.
 
-  **Auto-resolve.** A conflict is first tried by `voiceink-oklabs-autoresolve` on baldr (user
-  timer 02:30, 08:30, 14:30, 20:30 UTC; GitHub-hosted runners cannot reach the LAN model proxy).
+  **Auto-resolve.** A conflict is first tried by `voiceink-oklabs-autoresolve` on the Linux resolver (user timer at 02:30, 08:30, 14:30 and 20:30 UTC).
   It merges Beingpax `main` into `origin/main` in a scratch worktree, lets Claude Code
-  (`~/.local/bin/oklabs-agent`, CLIProxyAPI on maestro) resolve the conflicted files and then
+  resolve the conflicted files and then
   review the result in a second pass, and enforces guards the agent cannot change: the final
   tree may differ from `git merge-tree --write-tree` only in the conflicted paths, no conflict
   markers, then `check-fork-contracts.py` with its manifest from the old `main`, `tests/sync.sh`
   and the fork guard unittests. It pushes one merge commit to `oklabs/auto-resolve/<upstream sha10>`
-  as the GitHub App `kossoy-voiceink-autoresolve` (installed on this repo only, contents
-  write; 1 h installation token per push via `GIT_ASKPASS`). That push starts
-  `oklabs-test` (swift test, app compile), and `oklabs-autoresolve-pr.yml` opens the PR to `main`
-  with the agent's explanation and notes it in the `oklabs-sync` issue; the agent working that
+  to Forgejo using the bot token. Forgejo opens a PR and records it on the sync issue.
+  The macOS gate publishes the PR's exact head to GitHub, reads the `oklabs-test` result
+  and posts it back to Forgejo. The agent working that
   issue checks it and merges with a merge commit. Up to 3 attempts per upstream commit, one a day, and **one pending
   PR at a time**: while any `oklabs/auto-resolve/*` branch exists, runs exit quietly. Merging
   deletes the branch (`delete_branch_on_merge`); **close the PR without merging to let the next
@@ -175,23 +180,12 @@ preserved. macOS may request permission once when switching from an ad-hoc build
   worktree), read-only git tools plus `git add`. Every check runs from a private export of the
   old `main`'s `TRUSTED_PATHS` (`.oklabs/` and `Package.swift`, which the manifest test reads;
   `oklabs-test` runs the guard tests from the same export) with `python -I`, never from the merge worktree, so incoming top-level
-  files cannot shadow modules. The `Conflicted:` trailer is written by the script as the last
-  paragraph and read by the workflow from there; commit text reaches the workflow shell only
-  through env variables. Repository ruleset `autoresolve-app-only-own-branches` blocks creating,
-  updating and deleting every branch except `oklabs/auto-resolve/**`, with bypass for the admin
-  role only, so the App cannot touch `main` or `upstream` while Oleg and `OKLABS_SYNC_TOKEN`
-  (admin) keep working. The App key lives on baldr (`~/.config/voiceink-autoresolve/app.pem`,
-  0600, outside the agent sandbox); canon in Infisical `services:/voiceink-autoresolve`
-  (`GITHUB_APP_CLIENT_ID`, `GITHUB_APP_PRIVATE_KEY_B64`). On failure nothing is pushed; the
-  script sends `repository_dispatch` `oklabs-autoresolve-failed` (same App token), and
-  `oklabs-autoresolve-pr.yml` records the reason in the `oklabs-sync` issue. Run log on baldr:
-  `~/.local/state/voiceink-oklabs/runs/<run>.log`. Retry an upstream commit now:
-  `rm ~/.local/state/voiceink-oklabs/attempted/<sha>` on baldr, then
-  `systemctl --user start voiceink-oklabs-autoresolve.service`. Preview without push or report:
-  `voiceink-oklabs-autoresolve --dry-run`.
+  files cannot shadow modules. The resolver reports failures to the Forgejo issue labelled
+  `oklabs-sync`. Use `voiceink-oklabs-autoresolve --dry-run` to preview a run without
+  pushing or posting a report.
 
   **Agent hand-off.** Every sync problem (nightly conflict or failure, rejected candidate,
-  resolver failure, resolver PR) opens or comments on the one open issue labelled
+  resolver failure, resolver PR) opens or comments on the one open Forgejo issue labelled
   `oklabs-sync`. A scheduled dispatcher outside GitHub starts a coding agent for that issue; the
   agent merges upstream per this section, waits for green checks, merges and closes the issue.
   A night where upstream is already in `main` closes it too. Sync problems never page a person.
@@ -200,8 +194,6 @@ preserved. macOS may request permission once when switching from an ad-hoc build
   `upstream/main`, resolve and validate, then open a PR. **Merge that PR with a merge commit**
   so the upstream ancestry and conflict resolution are retained; do not squash or rebase it.
   Run the sync workflow after the PR merge to fast-forward the `upstream` mirror if needed.
-  For correct release provenance when the recovery PR itself includes upstream app changes,
-  fast-forward the mirror to that exact upstream commit before merging the PR.
 
   The previous rebase workflow replayed historical fork commits on every sync. A version bump
   from 2.22 to 2.25 conflicted with an old architecture-setting insertion even after the fork's
