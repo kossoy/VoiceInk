@@ -1,0 +1,29 @@
+name: import-release-tags
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: import-release-tags
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    if: github.ref == 'refs/heads/main'
+    runs-on: light
+    timeout-minutes: 10
+    steps:
+      - uses: https://code.forgejo.org/actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Import missing GitHub release tags
+        shell: bash
+        run: |
+          tags='refs/tags/oklabs-*:refs/tags/oklabs-*'
+          git fetch --no-tags https://github.com/kossoy/VoiceInk.git "$tags"
+          git -c push.followTags=false push --atomic origin "$tags"

@@ -1,0 +1,34 @@
+name: fork-fast-checks
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  fast:
+    runs-on: light
+    timeout-minutes: 10
+    steps:
+      - uses: https://code.forgejo.org/actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fork contracts and upstream merge tests
+        shell: bash
+        run: |
+          python3 .oklabs/ci/check-fork-contracts.py --base HEAD --candidate HEAD
+          bash .oklabs/ci/tests/sync.sh
+          python3 -m unittest discover -s .oklabs/ci/tests -p 'test_*.py' -v
+          paths="$(sed -n 's/^TRUSTED_PATHS=(\(.*\))$/\1/p' .oklabs/baldr/voiceink-oklabs-autoresolve)"
+          test -n "$paths"
+          T=$(mktemp -d)
+          trap 'rm -rf "$T"' EXIT
+          # shellcheck disable=SC2086
+          git archive HEAD $paths | tar -x -C "$T"
+          cd "$T"
+          env -u PYTHONPATH -u PYTHONHOME PYTHONSAFEPATH=1 \
+            python3 -I -m unittest discover -s .oklabs/ci/tests -p 'test_*.py'
+      - name: Workflow and shell lint
+        run: bash .oklabs/ci/lint.sh

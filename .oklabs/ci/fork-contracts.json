@@ -3,6 +3,7 @@
     "VoiceInk/OKLabs/**",
     ".oklabs/**",
     ".github/workflows/**",
+    ".forgejo/workflows/**",
     "Package.swift",
     "Tests/MeetingCaptureTests/**",
     "Tests/MeetingCoreTests/**",
