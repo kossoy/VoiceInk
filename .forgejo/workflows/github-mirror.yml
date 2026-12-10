@@ -12,7 +12,7 @@ concurrency:
 jobs:
   mirror:
     if: github.ref == 'refs/heads/main'
-    runs-on: publish
+    runs-on: light
     timeout-minutes: 10
     steps:
       - uses: https://code.forgejo.org/actions/checkout@v4
