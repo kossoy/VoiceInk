@@ -307,6 +307,24 @@ final class URLTests: XCTestCase {
         XCTAssertFalse(url.absoluteString.contains("xi-api-key"))
     }
 
+    func testEncodesOneHundredKeytermsIncludingUnicodeAndLongTerms() throws {
+        let longTerm = "An ElevenLabs phrase over twenty characters"
+        let unicodeTerm = "Кириллица"
+        let raw = [unicodeTerm, longTerm, "T3 Code", "a+b"] + (1...97).map { "T\($0)" }
+        let selection = Keyterms.limit(raw)
+        XCTAssertEqual(selection.terms.count, 100)
+        XCTAssertEqual(selection.overLimit, ["T97"])
+
+        let url = try ScribeURL.build(
+            endpoint: ScribeLimits.defaultEndpoint, noVerbatim: false, language: nil, keyterms: selection.terms)
+        let items = query(url)
+        XCTAssertTrue(items.contains { $0 == ("no_verbatim", "false") })
+        let encodedTerms = items.filter { $0.0 == "keyterms" }.map(\.1)
+        XCTAssertEqual(encodedTerms, selection.terms)
+        XCTAssertTrue(url.absoluteString.contains("keyterms=%D0%9A%D0%B8%D1%80%D0%B8%D0%BB%D0%BB%D0%B8%D1%86%D0%B0"))
+        XCTAssertTrue(url.absoluteString.contains("keyterms=An%20ElevenLabs%20phrase%20over%20twenty%20characters"))
+    }
+
     func testRejectsNonWebSocketEndpoints() {
         XCTAssertThrowsError(
             try ScribeURL.build(endpoint: URL(string: "https://api.elevenlabs.io/x")!, language: nil, keyterms: []))
@@ -372,6 +390,7 @@ final class ScribeDiarizationRequestTests: XCTestCase {
             XCTAssertTrue(head.contains(field), field)
         }
         XCTAssertFalse(head.contains("keyterms"))
+        XCTAssertFalse(head.contains("no_verbatim"))
         XCTAssertNotNil(data.range(of: payload))
         XCTAssertTrue(String(decoding: data.suffix(10), as: UTF8.self).hasSuffix("--B--\r\n"))
     }

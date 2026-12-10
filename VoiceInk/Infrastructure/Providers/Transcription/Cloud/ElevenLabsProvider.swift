@@ -83,30 +83,16 @@ struct ElevenLabsProvider: CloudProvider {
         audioData: Data, fileName: String, apiKey: String, model: String, language: String?,
         customVocabulary: [String], noVerbatim: Bool, timeout: TimeInterval
     ) async throws -> String {
-        let request = ScribeBatchRequest.build(
-            audio: audioData, fileName: fileName, apiKey: apiKey, model: model, language: language,
-            keyterms: customVocabulary, noVerbatim: noVerbatim, timeout: timeout
-        )
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = timeout
-        configuration.timeoutIntervalForResource = timeout
-        let session = URLSession(configuration: configuration)
-        defer { session.finishTasksAndInvalidate() }
-
-        let (data, response) = try await session.data(for: request)
-        guard let response = response as? HTTPURLResponse else {
-            throw CloudTranscriptionError.networkError(URLError(.badServerResponse))
-        }
-        guard (200..<300).contains(response.statusCode) else {
-            throw CloudTranscriptionError.apiRequestFailed(
-                statusCode: response.statusCode, message: HTTPURLResponse.localizedString(forStatusCode: response.statusCode)
+        do {
+            return try await ScribeBatchRequest.transcribe(
+                audio: audioData, fileName: fileName, apiKey: apiKey, model: model, language: language,
+                keyterms: customVocabulary, noVerbatim: noVerbatim, timeout: timeout
             )
+        } catch ScribeBatchRequest.RequestError.badServerResponse {
+            throw CloudTranscriptionError.networkError(URLError(.badServerResponse))
+        } catch let ScribeBatchRequest.RequestError.httpStatus(code, message) {
+            throw CloudTranscriptionError.apiRequestFailed(statusCode: code, message: message)
         }
-        return try JSONDecoder().decode(FallbackTranscript.self, from: data).text
-    }
-
-    private struct FallbackTranscript: Decodable {
-        let text: String
     }
     #endif
 
