@@ -1,0 +1,27 @@
+name: github-mirror
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: github-mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    if: github.ref == 'refs/heads/main'
+    runs-on: publish
+    timeout-minutes: 10
+    steps:
+      - uses: https://code.forgejo.org/actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the main mirror refspec
+        env:
+          APP_CLIENT_ID: ${{ vars.VOICEINK_MIRROR_APP_CLIENT_ID }}
+          APP_KEY_B64: ${{ secrets.VOICEINK_MIRROR_APP_KEY_B64 }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: bash .oklabs/ci/github-mirror.sh
