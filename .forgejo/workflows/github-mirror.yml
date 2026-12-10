@@ -22,6 +22,6 @@ jobs:
       - name: Check the main mirror refspec
         env:
           APP_CLIENT_ID: ${{ secrets.VOICEINK_MIRROR_APP_CLIENT_ID }}
-          APP_KEY_B64: ${{ secrets.VOICEINK_MIRROR_APP_KEY_B64 }}
+          APP_KEY_B64: ${{ secrets.VOICEINK_MIRROR_APP_PRIVATE_KEY_B64 }}
           SOURCE_SHA: ${{ github.sha }}
         run: bash .oklabs/ci/github-mirror.sh
