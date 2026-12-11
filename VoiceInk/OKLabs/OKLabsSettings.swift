@@ -33,7 +33,7 @@ enum OKLabsSettings {
         static let notifyOnFailure = "oklabs.notifyOnFailure"
     }
 
-    static let defaultPrePasteDelayMs = 200
+    static let defaultPrePasteDelayMs = 50
 
     static func registerDefaults(_ defaults: UserDefaults = .standard) {
         defaults.register(defaults: [
