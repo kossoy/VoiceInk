@@ -277,7 +277,11 @@ Update (same command):
 
 ```bash
 bash ~/.local/bin/voiceink-oklabs-update
+bash ~/.local/bin/voiceink-oklabs-update --check   # report only, installs nothing
 ```
+
+Every install, manual or by the agent, is logged in `~/Library/Logs/voiceink-autoupdate.log`;
+when nothing is new the agent writes one `checked: up to date` line a day.
 
 To pause for a local test or before a rollback, write a UTC deadline to the hold file.
 The following example pauses for two hours:

@@ -6,6 +6,18 @@ if [ -f "$HERE/launch-agent.sh" ]; then
 else
     source "$HERE/voiceink-launch-agent.sh"
 fi
+# Only --local <app> installs a local build; no argument installs the latest release.
+# Anything else must not install: --check only reports (it used to fall through to a
+# full install).
+case "${1:-}" in
+    "" | --local) ;;
+    --check)
+        exec /bin/bash "$HERE/voiceink-autoupdate" --check ;;
+    -h | --help)
+        echo "usage: $(basename "$0") [--local <VoiceInk.app> | --check]"; exit 0 ;;
+    *)
+        echo "unknown argument: $1 (usage: $(basename "$0") [--local <VoiceInk.app> | --check])" >&2; exit 2 ;;
+esac
 mkdir -p "$STATE_DIR" "$HOME/Applications"
 if [ -z "${VOICEINK_AUTOUPDATE_LOCKED:-}" ]; then
     VOICEINK_AUTOUPDATE_LOCKED=1 exec /usr/bin/lockf -t 0 "$STATE_DIR/lock" "$0" "$@"
@@ -78,6 +90,9 @@ if ! mv "$STAGED" "$APP"; then
     if [ ! -e "$APP" ] && [ -d "$APP.old" ]; then mv "$APP.old" "$APP"; fi
     exit 1
 fi
-/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Contents/Info.plist"
+INSTALLED=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Contents/Info.plist")
+echo "$INSTALLED"
+# Manual installs land in the auto-update log too, so it shows every install.
+[ -n "${VOICEINK_AUTOUPDATE_LOCKED_BY_AGENT:-}" ] || log "manual install ($([ "${1:-}" = --local ] && echo local build || echo "${TAG:-latest release}")): $INSTALLED"
 ensure_agent
 [ -n "${VOICEINK_NO_OPEN:-}" ] || open "$APP"
