@@ -4,48 +4,80 @@ on:
   pull_request_target:
     branches: [main]
     types: [opened, synchronize, reopened]
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Publish this PR head, or leave blank to reconcile pending checks'
+        type: string
+        default: ''
 
 concurrency:
-  group: macos-pr-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: macos-gate-${{ github.event.pull_request.number || inputs.pr_number || 'reconcile' }}
+  cancel-in-progress: ${{ github.event.pull_request.number != null }}
 
 jobs:
-  macos:
-    if: vars.VOICEINK_FORGEJO_ACTIVE == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+  publish:
+    if: >-
+      vars.VOICEINK_FORGEJO_ACTIVE == 'true' &&
+      (github.event.pull_request.head.repo.full_name == github.repository ||
+      (github.event_name == 'workflow_dispatch' && inputs.pr_number != ''))
     runs-on: light
-    timeout-minutes: 95
-    env:
-      SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
-      PR_NUMBER: ${{ github.event.pull_request.number }}
+    timeout-minutes: 10
     steps:
       - uses: https://code.forgejo.org/actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
           path: trusted
           persist-credentials: false
+      - name: Read the current PR head
+        id: pr
+        env:
+          FORGEJO_TOKEN: ${{ secrets.VOICEINK_FORGEJO_BOT_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python3 trusted/.oklabs/ci/forgejo-tracker.py macos-pr
       - uses: https://code.forgejo.org/actions/checkout@v4
         with:
-          ref: refs/pull/${{ github.event.pull_request.number }}/head
+          ref: refs/pull/${{ steps.pr.outputs.number }}/head
+          fetch-depth: 0
           path: candidate
           persist-credentials: false
       - name: Report pending macOS checks
+        id: pending
         env:
           FORGEJO_TOKEN: ${{ secrets.VOICEINK_FORGEJO_BOT_TOKEN }}
+          SOURCE_SHA: ${{ steps.pr.outputs.sha }}
         run: python3 trusted/.oklabs/ci/forgejo-tracker.py status "$SOURCE_SHA" pending
-      - name: Publish the candidate and check the GitHub run
-        id: checks
+      - name: Publish the candidate
         working-directory: candidate
-        shell: bash
         env:
           APP_CLIENT_ID: ${{ secrets.VOICEINK_MIRROR_APP_CLIENT_ID }}
           APP_KEY_B64: ${{ secrets.VOICEINK_MIRROR_APP_PRIVATE_KEY_B64 }}
-        run: |
-          [[ "$PR_NUMBER" =~ ^[0-9]+$ && "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          MIRROR_BRANCH="ci/pr-$PR_NUMBER-${SOURCE_SHA:0:12}" bash ../trusted/.oklabs/ci/github-check.sh
-      - name: Report the result on Forgejo
-        if: always() && !cancelled()
+          SOURCE_SHA: ${{ steps.pr.outputs.sha }}
+          MIRROR_BRANCH: ${{ steps.pr.outputs.branch }}
+        run: bash ../trusted/.oklabs/ci/github-check.sh --publish-only
+      - name: Report publication failure
+        if: failure() && steps.pending.outcome == 'success'
         env:
           FORGEJO_TOKEN: ${{ secrets.VOICEINK_FORGEJO_BOT_TOKEN }}
-          CHECK_URL: ${{ steps.checks.outputs.url }}
-          CHECK_RESULT: ${{ steps.checks.outcome == 'success' && 'success' || 'failure' }}
-        run: python3 trusted/.oklabs/ci/forgejo-tracker.py status "$SOURCE_SHA" "$CHECK_RESULT"
+          SOURCE_SHA: ${{ steps.pr.outputs.sha }}
+        run: python3 trusted/.oklabs/ci/forgejo-tracker.py status "$SOURCE_SHA" failure
+
+  reconcile:
+    if: >-
+      vars.VOICEINK_FORGEJO_ACTIVE == 'true' &&
+      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == ''))
+    runs-on: light
+    timeout-minutes: 8
+    steps:
+      - uses: https://code.forgejo.org/actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconcile PR statuses from finished GitHub runs
+        env:
+          FORGEJO_TOKEN: ${{ secrets.VOICEINK_FORGEJO_BOT_TOKEN }}
+          APP_CLIENT_ID: ${{ secrets.VOICEINK_MIRROR_APP_CLIENT_ID }}
+          APP_KEY_B64: ${{ secrets.VOICEINK_MIRROR_APP_PRIVATE_KEY_B64 }}
+        run: bash .oklabs/ci/github-check.sh --reconcile

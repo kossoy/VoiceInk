@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 from urllib.parse import quote, urlencode
+from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 server = (os.environ.get("FORGEJO_SERVER_URL") or os.environ["GITHUB_SERVER_URL"]).rstrip("/")
@@ -64,6 +65,76 @@ def sync_failure():
     notify(f"Upstream sync failed. [Forgejo run]({run_url})\n\n```text\n{details.replace('```', '')}\n```")
 
 
+def macos_candidate(pr):
+    head = pr["head"]
+    sha = head["sha"]
+    if (pr["state"] != "open" or pr["base"]["ref"] != "main" or not head["repo"]
+            or head["repo"]["full_name"].casefold() != repo.casefold()
+            or not re.fullmatch(r"[0-9a-f]{40}", sha)):
+        return None
+    return sha, f"ci/pr-{pr['number']}-{sha[:12]}"
+
+
+def macos_pr():
+    number = os.environ["PR_NUMBER"]
+    if not re.fullmatch(r"[1-9][0-9]*", number):
+        sys.exit("Invalid PR number")
+    candidate = macos_candidate(api(f"pulls/{number}"))
+    if not candidate:
+        sys.exit("Expected an open same-repository PR to main")
+    sha, branch = candidate
+    if os.environ.get("EVENT_HEAD") not in (None, "", sha):
+        sys.exit("PR head moved since the triggering event")
+    with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        print(f"number={number}\nsha={sha}\nbranch={branch}", file=output)
+
+
+def set_status(sha, state, url=""):
+    api(f"statuses/{sha}", "POST", {"state": state, "context": "ci/macos", "target_url": url})
+
+
+def github_run(sha, branch):
+    query = urlencode(dict(head_sha=sha, branch=branch, event="push", per_page=1))
+    request = Request(
+        "https://api.github.com/repos/kossoy/VoiceInk/actions/workflows/oklabs-test.yml/runs?" + query,
+        headers={"Authorization": f"Bearer {os.environ['GITHUB_READ_TOKEN']}",
+                 "Accept": "application/vnd.github+json"},
+    )
+    with urlopen(request, timeout=20) as response:
+        runs = json.load(response)["workflow_runs"]
+    return next((run for run in runs if run["head_sha"] == sha and run["head_branch"] == branch), None)
+
+
+def reconcile_macos():
+    errors = False
+    for pr in pages("pulls", state="open"):
+        candidate = macos_candidate(pr)
+        if not candidate:
+            continue
+        sha, branch = candidate
+        try:
+            statuses = api(f"commits/{sha}/status")["statuses"]
+            current = next((item for item in statuses if item["context"] == "ci/macos"), None)
+            # The publisher owns failures without a run URL. A known GitHub run may be retried.
+            if not current or (current["status"] != "pending" and not current["target_url"]):
+                continue
+            run = github_run(sha, branch)
+            if not run:
+                continue
+            state = "pending"
+            if run["status"] == "completed":
+                state = "success" if run["conclusion"] == "success" else "failure"
+            url = run["html_url"]
+            if (state, url) != (current["status"], current["target_url"]):
+                set_status(sha, state, url)
+                print(f"PR #{pr['number']} at {sha[:12]}: {state} ({url})")
+        except URLError as error:
+            print(f"PR #{pr['number']}: status lookup failed: {error}", file=sys.stderr)
+            errors = True
+    if errors:
+        sys.exit(1)
+
+
 action = sys.argv[1]
 if action == "sync-failed":
     sync_failure()
@@ -91,10 +162,14 @@ elif action == "delete-resolver-branch":
     if not re.fullmatch(r"oklabs/auto-resolve/[0-9a-f]{10}", branch):
         sys.exit("Invalid resolver branch")
     api(f"branches/{quote(branch, safe='')}", "DELETE")
+elif action == "macos-pr":
+    macos_pr()
+elif action == "reconcile-macos":
+    reconcile_macos()
 elif action == "status":
     sha, state = sys.argv[2:4]
     if not re.fullmatch(r"[0-9a-f]{40}", sha) or state not in {"pending", "success", "failure"}:
         sys.exit("Invalid macOS status")
-    api(f"statuses/{sha}", "POST", {"state": state, "context": "ci/macos", "target_url": os.environ.get("CHECK_URL", "")})
+    set_status(sha, state, os.environ.get("CHECK_URL", ""))
 else:
     sys.exit(f"Unknown tracker action: {action}")
