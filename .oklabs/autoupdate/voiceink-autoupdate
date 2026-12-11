@@ -120,6 +120,11 @@ if [ -d "$APP" ]; then
         INST_RUN=$(awk -v t="$INST_TAG" '$2 == t { print $3 }' <<<"$TAGS")
         if [ "$INST_RUN" -eq "$REL_RUN" ] && [ "$INST_SHA" = "$REL_SHA" ]; then
             [ "$CHECK_ONLY" = 1 ] && echo "up to date: $INST_VER, latest $TAG"
+            # One heartbeat line a day, so the log shows the agent runs even when idle.
+            if [ "$CHECK_ONLY" = 0 ] && [ "$(cat "$STATE_DIR/last-heartbeat" 2>/dev/null)" != "$(date +%F)" ]; then
+                log "checked: up to date ($INST_VER)"
+                date +%F >"$STATE_DIR/last-heartbeat"
+            fi
             exit 0
         fi
         [ "$INST_RUN" -lt "$REL_RUN" ] || postpone "installed $INST_TAG is not older than $TAG"
@@ -180,7 +185,7 @@ fail() {
 }
 
 VOICEINK_NO_OPEN=1 VOICEINK_RELEASE_TAG="$TAG" VOICEINK_RELEASE_REVISION="$REL_SHA" \
-    /bin/bash "$UPDATER" >>"$LOG" 2>&1 || fail "updater exited with $?"
+    VOICEINK_AUTOUPDATE_LOCKED_BY_AGENT=1 /bin/bash "$UPDATER" >>"$LOG" 2>&1 || fail "updater exited with $?"
 NEW_SHA=$(app_rev)
 NEW_TAG=$(app_tag "$NEW_SHA")
 NEW_VER="${NEW_TAG:-$TAG?} (${NEW_SHA:0:7}, $(plist CFBundleShortVersionString) build $(plist CFBundleVersion))"
