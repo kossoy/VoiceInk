@@ -390,7 +390,8 @@ final class ScribeDiarizationRequestTests: XCTestCase {
             XCTAssertTrue(head.contains(field), field)
         }
         XCTAssertFalse(head.contains("keyterms"))
-        XCTAssertFalse(head.contains("no_verbatim"))
+        // Meeting diarization always cleans the text; it does not follow the dictation verbatim setting.
+        XCTAssertTrue(head.contains("name=\"no_verbatim\"\r\n\r\ntrue"))
         XCTAssertNotNil(data.range(of: payload))
         XCTAssertTrue(String(decoding: data.suffix(10), as: UTF8.self).hasSuffix("--B--\r\n"))
     }
