@@ -124,13 +124,17 @@ enum FillerWordCleanup {
             }
         }
 
-        var shortenedVowels = Set<Int>()
+        var removedWithinWords = Set<Int>()
         if let recognizesRussianWord {
             RussianDisfluencies.stutters.enumerateMatches(in: text, range: fullRange) { match, _, _ in
                 guard let range = characterRange(for: match),
                       !protected[range].contains(true), characters[range].contains(where: \.isLowercase)
                 else { return }
                 for index in range { removed[index] = true }
+            }
+            RussianDisfluencies.repeatedPrefixes.enumerateMatches(in: text, range: fullRange) { match, _, _ in
+                guard let range = characterRange(for: match), !protected[range].contains(true) else { return }
+                removedWithinWords.formUnion(range)
             }
             let spellDeadline = ContinuousClock.now.advanced(by: .milliseconds(40))
             var spellings: [String: Bool] = [:]
@@ -149,17 +153,17 @@ enum FillerWordCleanup {
                       range.count <= 64, !protected[range].contains(true), !removed[range].contains(true),
                       let suffix = RussianDisfluencies.redundantVowels(in: characters[range], isKnownWord: isKnownWord)
                 else { return }
-                shortenedVowels.formUnion(suffix)
+                removedWithinWords.formUnion(suffix)
             }
         }
-        guard removed.contains(true) || !shortenedVowels.isEmpty else { return text }
+        guard removed.contains(true) || !removedWithinWords.isEmpty else { return text }
         let locale = language.flatMap { $0.isEmpty || $0 == "auto" ? nil : Locale(identifier: $0) }
         var output: [Character] = []
         output.reserveCapacity(characters.count)
         var index = 0
         var capitalizeNext = false
         while index < characters.count {
-            if shortenedVowels.contains(index) {
+            if removedWithinWords.contains(index) {
                 index += 1
                 continue
             }
@@ -331,10 +335,13 @@ private enum RussianDisfluencies {
     static let configuredFillers: Set<String> = ["э-э", "э-э-э", "м-м", "м-м-м"]
 
     static let quotes = try! NSRegularExpression(pattern: #""[^"\n]*"|«[^»\n]*»|“[^”\n]*”"#)
-    // Standalone repeated sounds and abandoned consonant starts. Compounds stay intact.
+    // With an explicit double hyphen, drop lone consonants and short prefixes followed by a restart.
     static let stutters = try! NSRegularExpression(
-        pattern: #"(?<![-‐‑\p{L}\p{M}\p{N}_])(?:([аеёиоуыэюя])(?:[-‐‑–]\1)+|([бвгджзйклмнпрстфхцчшщ])\2{2,}(?:-{2,}|[–—]))(?![-‐‑\p{L}\p{M}\p{N}_])"#,
+        pattern: #"(?<![-‐‑\p{L}\p{M}\p{N}_])(?:([аеёиоуыэюя])(?:[-‐‑–]\1)+|([бвгджзйклмнпрстфхцчшщ])\2{2,}(?:-{2,}|[–—])|[бвгджзйклмнпрстфхцчшщ]-{2,}|([бвгджзйклмнпрстфхцчшщ]{2,3})-{2,}(?=[ \t]+\3[а-яё]))(?![-‐‑\p{L}\p{M}\p{N}_])"#,
         options: .caseInsensitive)
+    // Match the attached fragment in «н-над», keeping compounds and capitalized initials intact.
+    static let repeatedPrefixes = try! NSRegularExpression(
+        pattern: #"(?<![-‐‑\p{L}\p{M}\p{N}_])([а-яё])\1*[-‐‑](?=\1[а-яё])"#)
     // Only terminal runs are candidates. Interior repeats occur in Russian compounds.
     static let stretchedEndings = try! NSRegularExpression(
         pattern: #"(?<![-‐‑\p{L}\p{M}\p{N}_])(?:[а-яё]+[-‐‑])*[а-яё]*([аеёиоуыэюя])\1+(?![-‐‑\p{L}\p{M}\p{N}_])"#,
