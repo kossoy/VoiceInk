@@ -77,6 +77,10 @@ else
 fi
 
 if pgrep -xq VoiceInk; then
+    if [ "${VOICEINK_REQUIRE_STOPPED:-}" = 1 ]; then
+        echo "VoiceInk started while staging; installation cancelled" >&2
+        exit 1
+    fi
     osascript -e 'quit app "VoiceInk"' || true
     sleep 2
     if pgrep -xq VoiceInk; then
