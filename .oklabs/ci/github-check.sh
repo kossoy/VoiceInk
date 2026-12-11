@@ -8,6 +8,7 @@ MIRROR_MODE=live bash "$(dirname "$0")/github-mirror.sh"
 api=https://api.github.com/repos/kossoy/VoiceInk/actions/workflows/oklabs-test.yml/runs
 deadline=$((SECONDS + 5400))
 refresh_at=0
+last_url=
 
 while (( SECONDS < deadline )); do
     if (( SECONDS >= refresh_at )); then
@@ -23,7 +24,10 @@ while (( SECONDS < deadline )); do
             '.workflow_runs[] | select(.head_sha == $sha and .head_branch == $branch)' <<<"$response")
         if [[ -n "$run" ]]; then
             url=$(jq -er .html_url <<<"$run")
-            if [[ -n "${GITHUB_OUTPUT:-}" ]]; then printf 'url=%s\n' "$url" >> "$GITHUB_OUTPUT"; fi
+            if [[ -n "${GITHUB_OUTPUT:-}" && "$url" != "$last_url" ]]; then
+                printf 'url=%s\n' "$url" >> "$GITHUB_OUTPUT"
+                last_url=$url
+            fi
             if [[ "$(jq -r .status <<<"$run")" == completed ]]; then
                 conclusion=$(jq -r .conclusion <<<"$run")
                 printf 'GitHub macOS checks: %s (%s)\n' "$conclusion" "$url"
