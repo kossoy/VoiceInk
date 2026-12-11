@@ -59,7 +59,8 @@ final class ScribeBatchRequestTests: XCTestCase {
             }
 
             XCTAssertEqual(transcript, "verbatim output")
-            let sent = try XCTUnwrap(await recorder.lastRequest)
+            let recorded = await recorder.lastRequest
+            let sent = try XCTUnwrap(recorded)
             let body = String(decoding: try XCTUnwrap(sent.httpBody), as: UTF8.self)
             XCTAssertEqual(sent.httpMethod, "POST")
             XCTAssertEqual(sent.url, ScribeBatchRequest.endpoint)
