@@ -55,7 +55,14 @@ def main():
         run("git", "-C", str(ROOT), "worktree", "add", "--detach", str(checkout), source, stdout=sys.stderr)
         try:
             env = {**os.environ, "OKLABS_LOCAL_OUTPUT_DIR": str(output), "OKLABS_LOCAL_DERIVED_DATA": str(Path(work) / "derived")}
-            run("bash", str(checkout / ".oklabs/build-local.sh"), env=env, stdout=sys.stderr)
+            build = ["bash", str(checkout / ".oklabs/build-local.sh")]
+            # A heavy build on a shared Mac waits for the machine's build queue when it has one.
+            lease = Path.home() / ".local/bin/machine-lease"
+            if lease.exists():
+                build = [str(lease), "build", "--machine", "m4", "--project", "voiceink",
+                         "--what", "VoiceInk: срочная сборка " + source[:8], "--minutes", "30",
+                         "--priority", "showstopper", "--"] + build
+            run(*build, env=env, stdout=sys.stderr)
             signed = output / app.name
             source_info(signed, source)
             ensure_stopped()

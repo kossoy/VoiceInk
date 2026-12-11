@@ -86,7 +86,11 @@ and stop. Confirm the system track remains present and local words survive overl
 Unit tests or `isVoiceProcessingEnabled` alone do not prove a working playback reference.
 
 For a local build with the normal app identity and existing settings, run
-`bash .oklabs/build-local.sh`. It selects a single Developer ID Application
+`bash .oklabs/build-local.sh`. On a shared Mac with a build queue, wrap it so builds
+do not compete: `~/.local/bin/machine-lease build --machine m4 --project voiceink
+--what "<what is built>" -- bash .oklabs/build-local.sh` (waits up to 90 min for the
+slot: exit 4 = no slot, exit 6 = stopped by the owner; run it in the background).
+`.oklabs/emergency-install.py` does this by itself when `machine-lease` is installed. It selects a single Developer ID Application
 certificate (or Apple Development as a fallback), uses Release with LOCAL_BUILD
 and OKLABS, strips the upstream Sparkle feed from the built bundle, verifies the
 signature and prints the app path. Pass `--install` to also install and launch
