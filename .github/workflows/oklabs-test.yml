@@ -91,6 +91,8 @@ jobs:
           path: .build/SourcePackages
           key: spm-${{ hashFiles('VoiceInk.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: spm-
+      - name: Resolve Swift packages
+        run: bash .oklabs/ci/resolve-packages.sh .build/SourcePackages
       - name: xcodebuild build
         run: |
           set -o pipefail
@@ -124,7 +126,7 @@ jobs:
             [[ "$(lipo -archs "$binary")" == arm64 ]] || { echo "error: expected an arm64-only product: $binary" >&2; exit 1; }
           done
       - name: Upload build log
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@v4
         with:
           name: app-build-log
