@@ -108,7 +108,8 @@ jobs:
             CODE_SIGN_ENTITLEMENTS="$PWD/VoiceInk/VoiceInk.local.entitlements" \
             'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) LOCAL_BUILD OKLABS' \
             > "$RUNNER_TEMP/build.log" 2>&1 || {
-              grep -E 'error:|warning: .*OKLabs' "$RUNNER_TEMP/build.log" | head -80
+              # No match must not end the step before the tail (bash -e -o pipefail).
+              grep -E 'error:|warning: .*OKLabs|failed with a nonzero exit code' "$RUNNER_TEMP/build.log" | head -80 || true
               tail -60 "$RUNNER_TEMP/build.log"
               exit 1
             }
@@ -122,3 +123,11 @@ jobs:
             lipo "$binary" -verify_arch arm64
             [[ "$(lipo -archs "$binary")" == arm64 ]] || { echo "error: expected an arm64-only product: $binary" >&2; exit 1; }
           done
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-build-log
+          path: ${{ runner.temp }}/build.log
+          if-no-files-found: ignore
+          retention-days: 7
