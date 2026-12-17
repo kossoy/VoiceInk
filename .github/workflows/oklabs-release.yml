@@ -217,7 +217,7 @@ jobs:
         run: bash .oklabs/ci/notify.sh release-ok
 
       - name: Upload build logs
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@v4
         with:
           name: build-logs
