@@ -91,6 +91,8 @@ jobs:
           path: .build/SourcePackages
           key: spm-${{ hashFiles('VoiceInk.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: spm-
+      - name: Resolve Swift packages
+        run: bash .oklabs/ci/resolve-packages.sh .build/SourcePackages
       - name: xcodebuild build
         run: |
           set -o pipefail
