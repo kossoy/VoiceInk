@@ -132,7 +132,9 @@ preserved. macOS may request permission once when switching from an ad-hoc build
   contract), an unknown failure, used-up attempts or a newer push on another commit get no re-run.
   Every decision is one Telegram follow-up. The workflow runs from the default branch, so a failed
   commit cannot change its own healing. `package.sh` also retries `stapler`/`spctl`, which ask
-  Apple over the network. New transient signatures go into `TRANSIENT_PATTERNS` with a test in
+  Apple over the network. Test and release resolve Swift packages through
+  `.oklabs/ci/resolve-packages.sh`, which retries a failed resolution up to 3 times from a clean
+  package cache (runner DNS loss while cloning mlx submodules failed sync run 1751). New transient signatures go into `TRANSIENT_PATTERNS` with a test in
   `.oklabs/ci/tests/test_release_heal.py`. To reuse in another repo, copy both files and adjust
   the workflow name and the publish/verify step names in `release_heal.py`.
 - **Sync** (Forgejo Actions `oklabs-sync.yml`, nightly 01:17 UTC or manual): fetches Beingpax `main`; if it moved,

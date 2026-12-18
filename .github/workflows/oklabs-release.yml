@@ -130,10 +130,7 @@ jobs:
           restore-keys: spm-
 
       - name: Resolve Swift packages
-        run: |
-          xcodebuild -resolvePackageDependencies -project VoiceInk.xcodeproj -scheme VoiceInk \
-            -clonedSourcePackagesDirPath .build/SourcePackages -onlyUsePackageVersionsFromResolvedFile \
-            -skipPackagePluginValidation -skipMacroValidation | tail -40
+        run: bash .oklabs/ci/resolve-packages.sh .build/SourcePackages
 
       - name: Save Swift packages
         if: steps.spm-cache.outputs.cache-hit != 'true'
@@ -220,7 +217,7 @@ jobs:
         run: bash .oklabs/ci/notify.sh release-ok
 
       - name: Upload build logs
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@v4
         with:
           name: build-logs
