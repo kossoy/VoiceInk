@@ -8,11 +8,15 @@ struct RecordingVocabulary: Sendable {
 
     let savedTerms: [String]
     let terms: [String]
+    /// Saved terms come first in `terms`; the rest are names read from the screen.
+    private let savedTermCount: Int
 
     init(savedTerms: [String] = [], screenNames: [String] = []) {
         self.savedTerms = Self.uniqueTerms(savedTerms)
         // Saved spellings win collisions and retain priority when providers limit hints.
+        // `savedTerms` is already unique, so it stays the prefix of `terms`.
         terms = screenNames.isEmpty ? self.savedTerms : Self.uniqueTerms(self.savedTerms + screenNames)
+        savedTermCount = self.savedTerms.count
     }
 
     static func normalizedTerm(_ value: String) -> String {
@@ -40,14 +44,15 @@ struct RecordingVocabulary: Sendable {
         guard OKLabsSettings.appliesVocabularyCorrection else { return text }
         #endif
         guard !terms.isEmpty, !text.isEmpty else { return text }
-        let vocabulary = terms
+        let saved = Array(terms.prefix(savedTermCount))
+        let screen = Array(terms.dropFirst(savedTermCount))
         let correction = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
             let started = Date()
-            let output = PhoneticVocabularyMatcher(vocabulary: vocabulary).correct(text)
+            let output = PhoneticVocabularyMatcher(vocabulary: saved, screenNames: screen).correct(text)
             try Task.checkCancellation()
             Self.logger.debug(
-                "Phonetic correction changed=\(output != text, privacy: .public) terms=\(vocabulary.count, privacy: .public) elapsed=\(Date().timeIntervalSince(started), format: .fixed(precision: 3), privacy: .public)s"
+                "Phonetic correction changed=\(output != text, privacy: .public) terms=\(saved.count + screen.count, privacy: .public) elapsed=\(Date().timeIntervalSince(started), format: .fixed(precision: 3), privacy: .public)s"
             )
             return output
         }

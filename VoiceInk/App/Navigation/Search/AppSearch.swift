@@ -254,6 +254,7 @@ enum AppSearchIndex {
             Entry(String(localized: "Word Replacements"), nil, .dictionary, "replace replacement abbreviation", destination: .dictionaryTab(.replacements)),
             Entry(String(localized: "Auto-Learn Dictionary"), dictionarySettings, .dictionary, "auto learn corrections", destination: .dictionarySettings, anchor: .autoLearnDictionary),
             Entry(String(localized: "AI review"), dictionarySettings, .dictionary, "auto learn review suggestions", destination: .dictionarySettings, anchor: .aiReview),
+            Entry(String(localized: "Use Names on Screen"), dictionarySettings, .dictionary, "screen names vocabulary ocr capitalization", destination: .dictionarySettings, anchor: .screenVocabulary),
             Entry(String(localized: "Quick Add to Dictionary"), dictionarySettings, .dictionary, "shortcut hotkey add word", destination: .dictionarySettings, anchor: .quickAddToDictionary),
             Entry(String(localized: "Export Dictionary"), dictionarySettings, .dictionary, "backup export", destination: .dictionarySettings, anchor: .exportDictionary),
             Entry(String(localized: "Import Dictionary"), dictionarySettings, .dictionary, "backup import", destination: .dictionarySettings, anchor: .importDictionary),
