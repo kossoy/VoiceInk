@@ -32,7 +32,7 @@ jobs:
   cleanup:
     if: >-
       vars.VOICEINK_FORGEJO_ACTIVE == 'true' && github.event_name == 'pull_request_target' &&
-      !github.event.pull_request.merged && github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
       startsWith(github.event.pull_request.head.ref, 'oklabs/auto-resolve/')
     runs-on: light
     timeout-minutes: 5
@@ -41,7 +41,7 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - name: Delete the closed resolver branch
+      - name: Delete the closed or merged resolver branch
         env:
           FORGEJO_TOKEN: ${{ secrets.VOICEINK_FORGEJO_BOT_TOKEN }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
