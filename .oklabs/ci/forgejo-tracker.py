@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 from urllib.parse import quote, urlencode
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 server = (os.environ.get("FORGEJO_SERVER_URL") or os.environ["GITHUB_SERVER_URL"]).rstrip("/")
@@ -161,7 +161,12 @@ elif action == "delete-resolver-branch":
     branch = os.environ["HEAD_REF"]
     if not re.fullmatch(r"oklabs/auto-resolve/[0-9a-f]{10}", branch):
         sys.exit("Invalid resolver branch")
-    api(f"branches/{quote(branch, safe='')}", "DELETE")
+    try:
+        api(f"branches/{quote(branch, safe='')}", "DELETE")
+    except HTTPError as error:
+        # A merge that already deleted the branch leaves nothing to do.
+        if error.code != 404:
+            raise
 elif action == "macos-pr":
     macos_pr()
 elif action == "reconcile-macos":

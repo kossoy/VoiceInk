@@ -176,9 +176,10 @@ preserved. macOS may request permission once when switching from an ad-hoc build
   The macOS gate publishes the PR's exact head to GitHub, reads the `oklabs-test` result
   and posts it back to Forgejo. The agent working that
   issue checks it and merges with a merge commit. Up to 3 attempts per upstream commit, one a day, and **one pending
-  PR at a time**: while any `oklabs/auto-resolve/*` branch exists, runs exit quietly. Merging
-  deletes the branch (`delete_branch_on_merge`); **close the PR without merging to let the next
-  attempt run** (the workflow deletes the closed PR's branch). A clean merge or an upstream
+  PR at a time**: while any `oklabs/auto-resolve/*` branch exists, runs exit quietly. When the PR
+  closes, merged or not, `oklabs-autoresolve-pr` deletes its branch, so the repository setting
+  for deleting branches on merge is not needed; **close the PR without merging to let the next
+  attempt run**. A clean merge or an upstream
   already in `main` is a quiet exit too.
 
   The agent runs in `oklabs-agent`'s bubblewrap sandbox: read-only filesystem, empty `$HOME`
