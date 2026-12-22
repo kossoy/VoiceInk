@@ -125,6 +125,9 @@ preserved. macOS may request permission once when switching from an ad-hoc build
   to compile them for macOS 15 and fails. `.oklabs/ci/metal-sources.sh` excludes them from the CI
   build and puts the sources into the bundle; test and release fail if any is missing from the app.
   Local builds with Xcode 27 do not need it.
+  The package also has no x86_64 support (`Float16`), while CI builds packages for both
+  architectures, so `OKLABS_EXCLUDED_ARCHS_CohereMetal=x86_64` narrows that one target. Add the same
+  setting with another target's name if a new arm64-only package appears.
   Release version metadata is read from the unique app Release configuration, independently of
   project-file key order.
 - **Release heal** (`oklabs-release-heal.yml`, `workflow_run` after every failed `oklabs-release`):
