@@ -120,6 +120,11 @@ preserved. macOS may request permission once when switching from an ad-hoc build
   Intel runners smoke-test a separate native `scribe-bench --help` executable; the published
   harness remains arm64.
   Keep the input file before the variadic architecture list: `lipo "$binary" -verify_arch arm64`.
+  Upstream's `cohere-metal` package loads its Metal kernels as source and compiles them on the
+  user's Mac. Xcode 27 copies those files into the package bundle, but the pinned Xcode 26.6 tries
+  to compile them for macOS 15 and fails. `.oklabs/ci/metal-sources.sh` excludes them from the CI
+  build and puts the sources into the bundle; test and release fail if any is missing from the app.
+  Local builds with Xcode 27 do not need it.
   Release version metadata is read from the unique app Release configuration, independently of
   project-file key order.
 - **Release heal** (`oklabs-release-heal.yml`, `workflow_run` after every failed `oklabs-release`):
