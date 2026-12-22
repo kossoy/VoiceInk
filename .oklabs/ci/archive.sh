@@ -28,6 +28,8 @@ run_logged() {
     tail -5 "$LOG_DIR/$name.log"
 }
 
+METAL_SOURCES="$(bash .oklabs/ci/metal-sources.sh excluded .build/SourcePackages)"
+
 # Only the app and XPC product targets consume this override; host macros stay native.
 run_logged archive xcodebuild archive \
     -project VoiceInk.xcodeproj \
@@ -42,6 +44,9 @@ run_logged archive xcodebuild archive \
     -skipMacroValidation \
     OKLABS_PRODUCT_ARCHS=arm64 \
     ONLY_ACTIVE_ARCH=NO \
+    "EXCLUDED_SOURCE_FILE_NAMES=\$(inherited) $METAL_SOURCES" \
+    'EXCLUDED_ARCHS=$(inherited) $(OKLABS_EXCLUDED_ARCHS_$(TARGET_NAME:c99extidentifier))' \
+    OKLABS_EXCLUDED_ARCHS_CohereMetal=x86_64 \
     CODE_SIGN_STYLE=Manual \
     DEVELOPMENT_TEAM="$TEAM_ID" \
     CODE_SIGN_IDENTITY="$SIGN_IDENTITY" \
@@ -51,6 +56,19 @@ run_logged archive xcodebuild archive \
     OTHER_CODE_SIGN_FLAGS="--timestamp --keychain $KC" \
     MARKETING_VERSION="$OKLABS_VERSION" \
     CURRENT_PROJECT_VERSION="$OKLABS_BUILD"
+
+if [[ -n "$METAL_SOURCES" ]]; then
+    ARCHIVED_APP="$ARCHIVE/Products/Applications/VoiceInk.app"
+    bash .oklabs/ci/metal-sources.sh install .build/SourcePackages "$ARCHIVED_APP"
+    # The new files break the seal; close it again so the export starts from a valid app.
+    METAL_BUNDLE="$ARCHIVED_APP/Contents/Resources/cohere-metal_CohereMetal.bundle"
+    for item in "$METAL_BUNDLE" "$ARCHIVED_APP"; do
+        [[ -d "$item/Contents/_CodeSignature" ]] || continue
+        codesign --force --timestamp --keychain "$KC" \
+            --preserve-metadata=identifier,entitlements,flags --sign "$SIGN_IDENTITY" "$item"
+    done
+    codesign --verify --deep --strict "$ARCHIVED_APP"
+fi
 
 rm -rf "$EXPORT_DIR"
 if ! run_logged export xcodebuild -exportArchive \
@@ -142,6 +160,11 @@ codesign -dv --verbose=4 "$APP" 2>&1 | grep -E '^(Identifier|Authority|TeamIdent
 check_item "$APP" || { echo "error: app signature lacks team/runtime/timestamp" >&2; exit 1; }
 for script in launch-agent.sh voiceink-autoupdate voiceink-oklabs-update; do
     cmp ".oklabs/autoupdate/$script" "$APP/Contents/Resources/$script"
+done
+# Shipped kernels must be the pinned package's own sources.
+for name in $METAL_SOURCES; do
+    cmp ".build/SourcePackages/checkouts/cohere-metal/Sources/CohereMetal/$name" \
+        "$APP/Contents/Resources/cohere-metal_CohereMetal.bundle/Contents/Resources/$name"
 done
 echo "entitlements:"; codesign -d --entitlements - --xml "$APP" 2>/dev/null | plutil -p - || true
 
