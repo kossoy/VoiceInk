@@ -341,7 +341,8 @@ class StreamingTranscriptionService {
             }
             return TranscribeCppStreamingProvider(
                 transcribeCppService: transcribeCppService,
-                transcribeIntervalSeconds: TranscribeCppModelCatalog.artifact(for: model.name)?.streamingIntervalSeconds ?? 1.0
+                transcribeIntervalSeconds: CohereMetalSupport.activeBundle(for: model.name)?.streamingIntervalSeconds
+                    ?? TranscribeCppModelCatalog.artifact(for: model.name)?.streamingIntervalSeconds ?? 1.0
             )
         }
         guard let cloudProvider = CloudProviderRegistry.provider(for: model.provider),
