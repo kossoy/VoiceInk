@@ -45,6 +45,8 @@ run_logged archive xcodebuild archive \
     OKLABS_PRODUCT_ARCHS=arm64 \
     ONLY_ACTIVE_ARCH=NO \
     "EXCLUDED_SOURCE_FILE_NAMES=\$(inherited) $METAL_SOURCES" \
+    'EXCLUDED_ARCHS=$(inherited) $(OKLABS_EXCLUDED_ARCHS_$(TARGET_NAME:c99extidentifier))' \
+    OKLABS_EXCLUDED_ARCHS_CohereMetal=x86_64 \
     CODE_SIGN_STYLE=Manual \
     DEVELOPMENT_TEAM="$TEAM_ID" \
     CODE_SIGN_IDENTITY="$SIGN_IDENTITY" \
