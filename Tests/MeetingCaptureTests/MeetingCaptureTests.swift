@@ -41,6 +41,19 @@ final class MeetingCaptureTests: XCTestCase {
         return result
     }
 
+    /// Voice processing ducks and interrupts the call on the user's output device,
+    /// so it must stay off unless someone turns it on explicitly.
+    func testMicrophoneCaptureLeavesPlaybackAloneUnlessVoiceProcessingIsRequested() throws {
+        let suite = "MeetingCaptureTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertEqual(MeetingMicrophoneMode.current(defaults), .plain)
+        defaults.set(true, forKey: "oklabs.meeting.voiceProcessing")
+        XCTAssertEqual(MeetingMicrophoneMode.current(defaults), .voiceProcessing)
+        defaults.set(false, forKey: "oklabs.meeting.voiceProcessing")
+        XCTAssertEqual(MeetingMicrophoneMode.current(defaults), .plain)
+    }
+
     func testNativeStereoMicrophoneResamplesTo16KMono() throws {
         let capture = MeetingAudioCapture()
         let sample = try buffer(rate: 48_000, channels: 2, seconds: 1, value: 0.25)
@@ -153,7 +166,7 @@ final class MeetingCaptureTests: XCTestCase {
     }
 
     @MainActor
-    func testFailedVoiceProcessingNeverStartsSystemOrFallsBackToRawMicrophone() async throws {
+    func testFailedMicrophoneNeverStartsSystemCapture() async throws {
         let devices = FakeMeetingCaptureDevices()
         devices.failMicrophoneStart = true
         let capture = MeetingAudioCapture(devices: devices)
@@ -261,7 +274,7 @@ private final class FakeMeetingCaptureDevices: MeetingCaptureDevices {
     func startMicrophone(_ receive: @escaping @Sendable (AVAudioPCMBuffer, AVAudioTime) -> Void,
                          onFailure: @escaping @Sendable (String) -> Void) throws {
         events.append("start microphone")
-        if failMicrophoneStart { throw MeetingCaptureError.voiceProcessing("Unavailable") }
+        if failMicrophoneStart { throw MeetingCaptureError.microphone("Unavailable") }
         receivers.append(receive)
         failure = onFailure
     }

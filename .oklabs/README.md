@@ -27,10 +27,13 @@ continues to serve the existing updater URL.
 
 ## Flows
 
-Meeting mode captures other apps through ScreenCaptureKit and the microphone through
-AVAudioEngine voice processing. The microphone path requests acoustic echo cancellation;
-it does not silently fall back to raw capture if initialization fails. Minimum ducking
-reduces the effect on other apps' playback volume, but does not guarantee unchanged volume.
+Meeting mode captures other apps through ScreenCaptureKit and the microphone through a plain
+AVAudioEngine input. Apple voice processing is off by default: it makes macOS duck every other
+app on the default output (`AudioDeviceDuck`), so the call itself goes silent for seconds and
+then plays at least 8 dB quieter, even at the minimum ducking level. Without it the microphone
+also hears the speakers; `MeetingCore/MeetingEchoFilter.swift` hides those duplicate lines from
+the transcript and exports. To get acoustic echo cancellation back at that cost:
+`defaults write com.prakashjoshipax.VoiceInk oklabs.meeting.voiceProcessing -bool YES`.
 A microphone route/format change stops the recording with a visible error instead of
 continuing with only system audio. Start a new recording after selecting the desired route.
 Saved audio and transcript history are unchanged.
