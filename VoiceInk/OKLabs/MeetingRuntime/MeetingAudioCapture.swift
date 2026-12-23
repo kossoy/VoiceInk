@@ -12,7 +12,7 @@ enum MeetingCaptureError: LocalizedError {
     case noDisplay
     case invalidAudio
     case conversion(String)
-    case voiceProcessing(String)
+    case microphone(String)
     case invalidState
 
     var errorDescription: String? {
@@ -22,9 +22,26 @@ enum MeetingCaptureError: LocalizedError {
         case .noDisplay: return "No display is available for system audio capture."
         case .invalidAudio: return "The audio device returned an unsupported audio buffer."
         case .conversion(let message): return "Audio conversion failed: \(message)"
-        case .voiceProcessing(let message): return "Could not start echo-cancelled microphone capture: \(message)"
+        case .microphone(let message): return "Could not start microphone capture: \(message)"
         case .invalidState: return "Meeting audio capture is not ready for this operation."
         }
+    }
+}
+
+/// How the meeting microphone is opened.
+///
+/// Voice processing makes macOS call `AudioDeviceDuck` on the default output for every other
+/// process: the call the user is listening to stops for seconds and then plays at least 8 dB
+/// quieter, even at the minimum ducking level. Plain capture leaves playback alone, so it is the
+/// default; `MeetingEchoFilter` hides acoustic echo from the transcript.
+enum MeetingMicrophoneMode: Equatable {
+    case plain
+    case voiceProcessing
+
+    static let voiceProcessingDefaultsKey = "oklabs.meeting.voiceProcessing"
+
+    static func current(_ defaults: UserDefaults = .standard) -> MeetingMicrophoneMode {
+        defaults.bool(forKey: voiceProcessingDefaultsKey) ? .voiceProcessing : .plain
     }
 }
 
@@ -53,18 +70,20 @@ private final class MeetingNativeCaptureDevices: MeetingCaptureDevices {
         let engine = AVAudioEngine()
         let input = engine.inputNode
         do {
-            try input.setVoiceProcessingEnabled(true)
-            guard input.isVoiceProcessingEnabled else {
-                throw MeetingCaptureError.voiceProcessing("Voice processing is unavailable on this audio route.")
+            if MeetingMicrophoneMode.current() == .voiceProcessing {
+                try input.setVoiceProcessingEnabled(true)
+                guard input.isVoiceProcessingEnabled else {
+                    throw MeetingCaptureError.microphone("Voice processing is unavailable on this audio route.")
+                }
+                input.voiceProcessingOtherAudioDuckingConfiguration = .init(
+                    enableAdvancedDucking: false, duckingLevel: .min)
             }
-            input.voiceProcessingOtherAudioDuckingConfiguration = .init(
-                enableAdvancedDucking: false, duckingLevel: .min)
             let format = input.outputFormat(forBus: 0)
             guard format.sampleRate > 0, format.channelCount > 0 else {
                 throw MeetingCaptureError.invalidAudio
             }
-            // Both I/O nodes remain in hardware voice-processing mode. Do not connect
-            // the microphone to the output or replay the system audio through this engine.
+            // Do not connect the microphone to the output or replay the system audio
+            // through this engine: it must never touch the device the user listens on.
             input.installTap(onBus: 0, bufferSize: 1024, format: format, block: receive)
             self.engine = engine
             engine.prepare()
@@ -74,13 +93,13 @@ private final class MeetingNativeCaptureDevices: MeetingCaptureDevices {
             ) { _ in
                 // A device/format change can stop the engine without stopping SCStream.
                 // Finish visibly instead of silently recording only remote participants.
-                onFailure("The microphone audio route changed. Start a new recording to resume echo-cancelled capture.")
+                onFailure("The microphone audio route changed. Start a new recording to resume microphone capture.")
             }
         } catch {
             engine.stop()
             if self.engine != nil { input.removeTap(onBus: 0) }
             self.engine = nil
-            throw MeetingCaptureError.voiceProcessing(error.localizedDescription)
+            throw MeetingCaptureError.microphone(error.localizedDescription)
         }
     }
 
@@ -99,8 +118,8 @@ private final class MeetingNativeCaptureDevices: MeetingCaptureDevices {
     func stopSystem() async throws { try await stream.stopCapture() }
 }
 
-/// SCStream supplies system audio; AVAudioEngine supplies the processed microphone.
-/// Both use the host clock. No raw-microphone fallback is permitted.
+/// SCStream supplies system audio; AVAudioEngine supplies the microphone.
+/// Both use the host clock. A microphone failure stops the capture instead of continuing without it.
 /// All sample state is owned by sampleQueue. No video output is registered or saved.
 @available(macOS 15.0, *)
 final class MeetingAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
@@ -210,7 +229,7 @@ final class MeetingAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, @un
                 guard let self else { return }
                 self.sampleQueue.async {
                     guard self.captureActive, self.generation == generation else { return }
-                    self.fail(MeetingCaptureError.voiceProcessing(message))
+                    self.fail(MeetingCaptureError.microphone(message))
                 }
             })
             try await devices.startSystem()
@@ -218,7 +237,7 @@ final class MeetingAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, @un
                 if firstFailure == nil { accepting = true }
                 return firstFailure
             }
-            if let startupFailure { throw MeetingCaptureError.voiceProcessing(startupFailure) }
+            if let startupFailure { throw MeetingCaptureError.microphone(startupFailure) }
             state = .running
         } catch {
             sampleQueue.sync { accepting = false; captureActive = false }
