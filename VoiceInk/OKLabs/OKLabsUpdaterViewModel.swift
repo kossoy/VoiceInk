@@ -10,6 +10,9 @@ import SwiftUI
 final class UpdaterViewModel: NSObject, ObservableObject {
     static let isSparkleDisabled = true
 
+    /// Upstream's Settings disables its update toggle when this is false.
+    nonisolated static let isSupported = false
+
     let canCheckForUpdates = false
     let automaticallyChecksForUpdates = false
 

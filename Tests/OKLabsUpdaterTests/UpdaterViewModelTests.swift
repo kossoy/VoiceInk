@@ -29,6 +29,7 @@ final class UpdaterViewModelTests: XCTestCase {
 
                     let updater = UpdaterViewModel()
                     XCTAssertTrue(UpdaterViewModel.isSparkleDisabled)
+                    XCTAssertFalse(UpdaterViewModel.isSupported)
                     XCTAssertFalse(updater.canCheckForUpdates)
                     XCTAssertFalse(updater.automaticallyChecksForUpdates)
 
