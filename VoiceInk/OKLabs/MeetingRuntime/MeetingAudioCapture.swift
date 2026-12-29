@@ -33,7 +33,7 @@ enum MeetingCaptureError: LocalizedError {
 /// Voice processing makes macOS call `AudioDeviceDuck` on the default output for every other
 /// process: the call the user is listening to stops for seconds and then plays at least 8 dB
 /// quieter, even at the minimum ducking level. Plain capture leaves playback alone, so it is the
-/// default; `MeetingEchoFilter` hides acoustic echo from the transcript.
+/// default; `MeetingEchoCanceller` removes the call's sound from the microphone track instead.
 enum MeetingMicrophoneMode: Equatable {
     case plain
     case voiceProcessing
@@ -42,6 +42,13 @@ enum MeetingMicrophoneMode: Equatable {
 
     static func current(_ defaults: UserDefaults = .standard) -> MeetingMicrophoneMode {
         defaults.bool(forKey: voiceProcessingDefaultsKey) ? .voiceProcessing : .plain
+    }
+
+    /// On by default; NO stores and transcribes the raw microphone, and only the text filter is left.
+    static let echoCancellationDefaultsKey = "oklabs.meeting.echoCancellation"
+
+    static func cancelsEcho(_ defaults: UserDefaults = .standard) -> Bool {
+        current(defaults) == .plain && (defaults.object(forKey: echoCancellationDefaultsKey) as? Bool ?? true)
     }
 }
 
@@ -151,6 +158,7 @@ final class MeetingAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, @un
     private var lastEnd: TimeInterval = 0
     private var lastMeterTimes: [MeetingAudioSource: TimeInterval] = [:]
     private var chunkers: [MeetingAudioSource: MeetingAudioChunker] = [:]
+    private var canceller: MeetingEchoCanceller?
     private var converters: [MeetingAudioSource: AVAudioConverter] = [:]
     private var delivery: Task<Void, Never>?
 
@@ -201,6 +209,7 @@ final class MeetingAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, @un
             self.captureActive = true
             self.firstFailure = nil
             self.chunkers = [.microphone: MeetingAudioChunker(source: .microphone), .system: MeetingAudioChunker(source: .system)]
+            self.canceller = MeetingMicrophoneMode.cancelsEcho() ? MeetingEchoCanceller() : nil
             self.converters.removeAll()
             self.lastMeterTimes.removeAll()
         }
@@ -266,6 +275,7 @@ final class MeetingAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, @un
                 self.captureActive = false
                 for source in [MeetingAudioSource.microphone, .system] {
                     do {
+                        if source == .microphone { try self.chunkCleaned(self.canceller?.flush() ?? []) }
                         if let chunk = try self.chunkers[source]?.flush() { self.deliver(chunk) }
                     } catch { self.onFailure?(error.localizedDescription) }
                 }
@@ -302,7 +312,19 @@ final class MeetingAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, @un
             let energy = pcm.reduce(0.0) { $0 + Double($1) * Double($1) }
             onLevel?(source, Float(sqrt(energy / Double(pcm.count)) / 32768), lastEnd)
         }
+        if source == .microphone, let blocks = canceller?.append(pcm, at: start) {
+            try chunkCleaned(blocks)
+            return
+        }
+        if source == .system { canceller?.appendReference(pcm, at: start) }
         for chunk in try chunkers[source]?.append(pcm, at: start) ?? [] { deliver(chunk) }
+    }
+
+    /// The microphone without the call's sound, a few seconds behind the live signal.
+    private func chunkCleaned(_ blocks: [MeetingEchoCanceller.Block]) throws {
+        for block in blocks {
+            for chunk in try chunkers[.microphone]?.append(block.samples, at: block.start) ?? [] { deliver(chunk) }
+        }
     }
 
     private func fail(_ error: Error) {
@@ -318,6 +340,8 @@ final class MeetingAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, @un
     }
 
     private func deliver(_ chunk: MeetingAudioChunk) {
+        var chunk = chunk
+        chunk.echoCancelled = chunk.source == .microphone && canceller != nil
         lastEnd = max(lastEnd, chunk.range.end)
         let previous = delivery
         let callback = onChunk

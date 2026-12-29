@@ -30,10 +30,19 @@ continues to serve the existing updater URL.
 Meeting mode captures other apps through ScreenCaptureKit and the microphone through a plain
 AVAudioEngine input. Apple voice processing is off by default: it makes macOS duck every other
 app on the default output (`AudioDeviceDuck`), so the call itself goes silent for seconds and
-then plays at least 8 dB quieter, even at the minimum ducking level. Without it the microphone
-also hears the speakers; `MeetingCore/MeetingEchoFilter.swift` hides those duplicate lines from
-the transcript and exports. To get acoustic echo cancellation back at that cost:
+then plays at least 8 dB quieter, even at the minimum ducking level. To get it back at that cost:
 `defaults write com.prakashjoshipax.VoiceInk oklabs.meeting.voiceProcessing -bool YES`.
+
+Without it the microphone also hears the loudspeakers. `MeetingCore/MeetingEchoCanceller.swift`
+removes the call from the microphone track before it is cut into chunks: it uses the captured
+system audio as the reference, measures the playback delay (up to 1.5 s), fits the echo path by
+least squares over 2 s windows, and silences everything except the user's own speech. Playback is never touched. The saved microphone chunks
+hold this cleaned audio (`echoCancelled` in their job files and transcript segments).
+`defaults write com.prakashjoshipax.VoiceInk oklabs.meeting.echoCancellation -bool NO` stores the
+raw microphone instead. `MeetingEchoFilter` then hides lines whose words repeat the call; for
+cleaned audio it only hides near-verbatim leftovers of four words or more, so a reply that repeats
+the call ("Thank you") stays. For recordings with a raw microphone, Detect
+Speakers runs the canceller over the saved audio and hides lines without any local speech.
 A microphone route/format change stops the recording with a visible error instead of
 continuing with only system audio. Start a new recording after selecting the desired route.
 Saved audio and transcript history are unchanged.
@@ -43,10 +52,17 @@ Speaker separation: after Stop, once every chunk is transcribed, the system-audi
 WeSpeaker embeddings, VBx clustering; `MeetingRuntime/MeetingDiarizer.swift`). The saved
 system chunks are stitched with 0.5 s silences and the turns mapped back to the session clock
 (`diarization.json` beside `session.json`; cluster IDs and times only, no voice embeddings).
+When Teams cues give at least three clean windows for two or more people, the clusters are not used:
+`MeetingCore/MeetingVoiceprints.swift` averages a voiceprint per person from the moments when
+only that person is marked as speaking, and matches 1.2 s windows against the voiceprints. Blind
+clustering merges similar voices over a call, and a cue can linger for a minute over other
+speakers, so the majority vote used to give most lines one name. Voiceprints are never stored. A
+line with two matched voices is cut between sentences by estimated time (without word timings a
+sentence next to the hand-over can land on the wrong side).
 Each line takes the voice that covers most of it and shows "Speaker N" until named. Clicking
 a speaker renames that voice everywhere or names only that line; names live in `session.json`
 (schema 2) and survive "Detect Speakers Again". Precedence, strongest first: the user's name
-for the line, the user's name for the voice, complete meeting-app cues for the line, the
+for the line, the user's name for the voice, the matched voiceprint, complete meeting-app cues for the line, the
 voice's cue majority (`MeetingSpeakerNaming`, fed by the Teams Accessibility observer below),
 Speaker N, Others. The microphone is always Me. Models download once from Hugging Face into
 FluidAudio's model cache; nothing else leaves the Mac. Older meetings: open one and use

@@ -11,7 +11,8 @@ public enum MeetingTranscriptExport {
         _ session: MeetingSession, diarization: MeetingDiarization? = nil, scribe: MeetingScribeDiarization? = nil
     ) -> String {
         let labeler = MeetingSpeakerLabeler(session: session, diarization: diarization, scribe: scribe)
-        let visible = MeetingEchoFilter.visibleSegments(from: session.finalSegments)
+        let visible = MeetingEchoFilter.visibleSegments(
+            from: session.finalSegments, localSpeech: diarization?.localSpeech)
         return visible.flatMap { segment in
             lines(segment, labeler).map { "[\(timestamp(segment.range.start))] \($0.0): \($0.1)" }
         }.joined(separator: "\n")
@@ -21,7 +22,8 @@ public enum MeetingTranscriptExport {
         _ session: MeetingSession, diarization: MeetingDiarization? = nil, scribe: MeetingScribeDiarization? = nil
     ) -> String {
         let labeler = MeetingSpeakerLabeler(session: session, diarization: diarization, scribe: scribe)
-        let visible = MeetingEchoFilter.visibleSegments(from: session.finalSegments)
+        let visible = MeetingEchoFilter.visibleSegments(
+            from: session.finalSegments, localSpeech: diarization?.localSpeech)
         let title = session.title.components(separatedBy: .newlines).joined(separator: " ")
         let paragraphs = visible.flatMap { segment in
             lines(segment, labeler).map { "**[\(timestamp(segment.range.start))] \($0.0)**\n\n\($0.1)" }
@@ -35,7 +37,8 @@ public enum MeetingTranscriptExport {
         _ session: MeetingSession, diarization: MeetingDiarization? = nil, scribe: MeetingScribeDiarization? = nil
     ) throws -> Data {
         let labeler = MeetingSpeakerLabeler(session: session, diarization: diarization, scribe: scribe)
-        let visible = MeetingEchoFilter.visibleSegments(from: session.finalSegments)
+        let visible = MeetingEchoFilter.visibleSegments(
+            from: session.finalSegments, localSpeech: diarization?.localSpeech)
         return try encoder().encode(visible.map {
             ExportedSegment(
                 id: $0.id, start: $0.range.start, end: $0.range.end, source: $0.source,

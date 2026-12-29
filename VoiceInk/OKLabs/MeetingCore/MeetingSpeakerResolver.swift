@@ -53,10 +53,12 @@ public enum MeetingSpeakerResolver {
 /// Precedence for system audio ("Others"), strongest first:
 /// 1. the user's name for this one line;
 /// 2. the user's name for the line's voice cluster;
-/// 3. complete, unambiguous meeting-app cues for the line (`MeetingSpeakerResolver.name`);
-/// 4. the cue majority name of the line's voice cluster (`MeetingSpeakerNaming`);
-/// 5. "Speaker N" for the line's voice cluster;
-/// 6. "Others".
+/// 3. the participant whose voice the line has (`MeetingVoiceprints`), if voices were matched to people;
+/// 4. complete, unambiguous meeting-app cues for the line (`MeetingSpeakerResolver.name`);
+/// 5. the cue majority name of the line's voice cluster (`MeetingSpeakerNaming`);
+/// 6. "Speaker N" for the line's voice cluster;
+/// 7. "Others".
+/// Voices go before cues because a cue lingers: it can cover a whole line that someone else spoke.
 /// The microphone is always "Me".
 ///
 /// The local diarization decides the clusters. The optional cloud pass (`scribe`) only refines it:
@@ -73,7 +75,7 @@ public struct MeetingSpeakerLabeler {
         self.diarization = diarization
         refiner = diarization.flatMap { local in scribe.map { MeetingScribeRefiner(scribe: $0, local: local) } }
         cueClusterNames = diarization.map {
-            MeetingSpeakerNaming.clusterNames(diarization: $0, cues: session.speakerCues)
+            $0.clusterNames ?? MeetingSpeakerNaming.clusterNames(diarization: $0, cues: session.speakerCues)
         } ?? [:]
     }
 
@@ -84,10 +86,13 @@ public struct MeetingSpeakerLabeler {
         return diarization?.dominantCluster(for: segment.range) ?? refiner?.dominantCluster(for: segment.range)
     }
 
-    /// The line cut into runs of one voice each, or nil when it stays one line.
+    /// The line cut into runs of one voice each, or nil when it stays one line. The cloud pass knows
+    /// the time of every word; without it, matched voices are precise enough to cut between sentences.
     public func parts(for segment: MeetingTranscriptSegment) -> [MeetingLinePart]? {
         guard segment.source == .system, session.speakerAssignments.segmentNames[segment.id] == nil else { return nil }
-        return refiner?.split(text: segment.text, range: segment.range)
+        if let parts = refiner?.split(text: segment.text, range: segment.range) { return parts }
+        guard let diarization, diarization.clusterNames != nil else { return nil }
+        return MeetingLineSplitter.split(text: segment.text, range: segment.range, turns: diarization.turns)
     }
 
     /// The label a part of a split line shows: the cluster's user name, cue name or "Speaker N".
@@ -107,6 +112,7 @@ public struct MeetingSpeakerLabeler {
         if let name = session.speakerAssignments.segmentNames[segment.id] { return name }
         let cluster = clusterID(for: segment)
         if let cluster, let name = session.speakerAssignments.clusterNames[cluster] { return name }
+        if let cluster, let name = diarization?.clusterNames?[cluster] { return name }
         if let name = MeetingSpeakerResolver.name(for: segment, cues: session.speakerCues) { return name }
         if let cluster, let name = cueClusterNames[cluster] ?? diarization?.ordinalName(of: cluster) { return name }
         return "Others"

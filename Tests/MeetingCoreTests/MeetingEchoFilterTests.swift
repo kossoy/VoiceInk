@@ -85,4 +85,38 @@ final class MeetingEchoFilterTests: XCTestCase {
         let decoded = try JSONSerialization.jsonObject(with: jsonData) as? [[String: Any]]
         XCTAssertEqual(decoded?.count, 2)
     }
+
+    // MARK: - Cleaned microphone
+
+    private func cleaned(_ start: TimeInterval, _ end: TimeInterval, _ text: String) throws -> MeetingTranscriptSegment {
+        MeetingTranscriptSegment(
+            source: .microphone, range: try MeetingTimeRange(start: start, end: end), text: text, isFinal: true,
+            echoCancelled: true)
+    }
+
+    /// The same words are normal in a conversation; only the raw microphone made them suspicious.
+    func testCleanedMicrophoneKeepsRepliesThatRepeatTheCall() throws {
+        let system = try seg(.system, 10, 16, "Sounds right. The parrot sings well on a rainy Tuesday. Lovely work.")
+        let replies = [
+            try cleaned(11, 12, "Sounds right."), try cleaned(12, 14, "Lovely, my parrot naps on Tuesday."),
+            try cleaned(14, 15, "Tuesday"),
+        ]
+        XCTAssertEqual(MeetingEchoFilter.visibleSegments(from: [system] + replies), [system] + replies)
+    }
+
+    func testCleanedMicrophoneStillHidesAVerbatimLeftover() throws {
+        let system = try seg(.system, 10, 16, "We should review the budget numbers before Friday.")
+        let leak = try cleaned(11, 14, "review the budget numbers before Friday")
+        XCTAssertEqual(MeetingEchoFilter.visibleSegments(from: [system, leak]), [system])
+    }
+
+    func testRawLineWithoutLocalSpeechIsHiddenWhateverItsWords() throws {
+        let system = try seg(.system, 10, 16, "The violet kettle is boiling.")
+        let misheard = try seg(.microphone, 10, 22, "Five little metal boats.")
+        let own = try seg(.microphone, 22, 34, "My umbrella is in the garage.")
+        let speech = [try MeetingTimeRange(start: 10, end: 10.74), try MeetingTimeRange(start: 25, end: 27)]
+        let all = [system, misheard, own]
+        XCTAssertEqual(MeetingEchoFilter.visibleSegments(from: all), all)
+        XCTAssertEqual(MeetingEchoFilter.visibleSegments(from: all, localSpeech: speech), [system, own])
+    }
 }

@@ -331,7 +331,8 @@ final class MeetingCoordinator: ObservableObject {
                             context: TranscriptionRequestContext(language: job.language, prompt: nil))
                         if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             try self.session?.upsert(MeetingTranscriptSegment(
-                                id: job.id, source: job.source, range: job.range, text: text, isFinal: true))
+                                id: job.id, source: job.source, range: job.range, text: text, isFinal: true,
+                                echoCancelled: job.echoCancelled))
                         }
                     }
                     if let session = self.session { try self.store.save(session) }
@@ -546,10 +547,17 @@ final class MeetingCoordinator: ObservableObject {
         let chunks = jobs.filter { $0.source == .system }.map {
             MeetingDiarizer.Chunk(range: $0.range, url: jobStore.audioURL(for: $0.id))
         }
+        // Recordings made before echo cancellation: find the user's speech in the raw microphone track.
+        let rawMicrophone = jobs.filter { $0.source == .microphone && $0.echoCancelled != true }.map {
+            MeetingDiarizer.Chunk(range: $0.range, url: jobStore.audioURL(for: $0.id))
+        }
+        let cues = session.speakerCues
         isDiarizing = true
         Task { [weak self, diarizer] in
             let result: Result<MeetingDiarization, Error>
-            do { result = .success(try await diarizer.diarize(chunks)) } catch { result = .failure(error) }
+            do {
+                result = .success(try await diarizer.diarize(chunks, cues: cues, rawMicrophone: rawMicrophone))
+            } catch { result = .failure(error) }
             guard let self else { return }
             self.isDiarizing = false
             switch result {
