@@ -351,7 +351,12 @@ enum MeetingEchoMath {
     /// Periodicity of a 40 ms frame (0...1) at 70-400 Hz: high for vowels, low for noise.
     static func voicing(_ x: ArraySlice<Float>) -> Float {
         // 4 kHz is enough for pitch.
-        let low = stride(from: x.startIndex, to: x.endIndex - 3, by: 4).map { (x[$0] + x[$0 + 1] + x[$0 + 2] + x[$0 + 3]) / 4 }
+        var low: [Float] = []
+        low.reserveCapacity(x.count / 4)
+        for i in stride(from: x.startIndex, to: x.endIndex - 3, by: 4) {
+            let sum: Float = vDSP.sum(x[i..<(i + 4)])
+            low.append(sum / 4)
+        }
         let width = 160
         guard low.count > width + 10 else { return 0 }
         return low.withUnsafeBufferPointer { p in

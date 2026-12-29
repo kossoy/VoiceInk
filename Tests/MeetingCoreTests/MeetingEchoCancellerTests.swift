@@ -20,13 +20,21 @@ final class MeetingEchoCancellerTests: XCTestCase {
     private func voice(seconds: Double, pitch: Double, level: Float, seed: UInt64) -> [Float] {
         var noise = Noise(state: seed)
         var phase = 0.0
-        return (0..<Int(seconds * Double(rate))).map { i in
+        var result: [Float] = []
+        for i in 0..<Int(seconds * Double(rate)) {
             let t = Double(i) / Double(rate)
-            phase += 2 * .pi * pitch * (1 + 0.15 * sin(2 * .pi * 0.7 * t)) / Double(rate)
-            let tone = (1...12).reduce(0.0) { $0 + sin(Double($1) * phase + Double($1 * $1)) / Double($1).squareRoot() }
-            let syllable = max(0, sin(2 * .pi * 2.2 * t + Double(seed % 7)))
-            return level * Float(syllable) * (Float(tone) / 2 + noise.next() * 0.5)
+            let glide: Double = 1 + 0.15 * sin(4.398 * t)
+            phase += 2 * Double.pi * pitch * glide / Double(rate)
+            var tone = 0.0
+            for harmonic in 1...12 {
+                let n = Double(harmonic)
+                tone += sin(n * phase + n * n) / n.squareRoot()
+            }
+            let syllable = Float(max(0, sin(13.823 * t + Double(seed % 7))))
+            let sound: Float = Float(tone) / 2 + noise.next() * 0.5
+            result.append(level * syllable * sound)
         }
+        return result
     }
 
     private func echo(of x: [Float], delay: Double, gain: Float) -> [Float] {
