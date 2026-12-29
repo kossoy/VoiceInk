@@ -120,7 +120,8 @@ struct MeetingWindowView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
-                        let visibleSegments = MeetingEchoFilter.visibleSegments(from: meeting.session?.finalSegments ?? [])
+                        let visibleSegments = MeetingEchoFilter.visibleSegments(
+                            from: meeting.session?.finalSegments ?? [], localSpeech: meeting.diarization?.localSpeech)
                         if visibleSegments.isEmpty {
                             ContentUnavailableView("Your meeting transcript appears here", systemImage: "text.bubble",
                                 description: Text("Utterances appear after a short silence or approximately 12 seconds of speech. Microphone speech is labelled Me; audio from other apps is labelled Others until the voices are separated after Stop. Click a speaker to name them."))
@@ -137,7 +138,7 @@ struct MeetingWindowView: View {
                                     Text(timestamp(segment.range.start)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                                 }
                                 if let parts = labeler?.parts(for: segment) {
-                                    // Two voices in one line (ElevenLabs refinement): one run per voice.
+                                    // Two voices in one line: one run per voice.
                                     ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(labeler?.label(for: part) ?? "Others").font(.caption.bold())

@@ -2,6 +2,10 @@ import Foundation
 
 /// Filters `microphone` ("Me") segments that are acoustic echo of overlapping `system` audio.
 ///
+/// Recordings whose microphone was cleaned by `MeetingEchoCanceller` hold the user's own speech, so
+/// there only a near-verbatim copy is hidden. For older recordings `localSpeech` (from the same
+/// canceller, run over the saved audio) also hides echo that was transcribed with other words.
+///
 /// Non-destructive: raw ASR segments in `MeetingSession` remain intact; callers apply this
 /// filter when rendering or exporting a transcript.
 public enum MeetingEchoFilter {
@@ -13,12 +17,26 @@ public enum MeetingEchoFilter {
     /// utterances of 3+ words to be classified as acoustic echo.
     public static let multiWordContainmentThreshold: Double = 0.60
 
-    public static func visibleSegments(from segments: [MeetingTranscriptSegment]) -> [MeetingTranscriptSegment] {
+    /// Leftover echo in cleaned audio: at least this many words, this share of them in the same order.
+    static let cancelledMinimumWords = 4
+    static let cancelledOrderedThreshold: Double = 0.8
+    /// A raw microphone line with less of the user's speech than this is echo or noise. The canceller
+    /// keeps 0.64 s around every sound, so this asks for 0.2 s of speech; "yes" is longer.
+    static let minimumLocalSpeech: TimeInterval = 0.85
+
+    public static func visibleSegments(
+        from segments: [MeetingTranscriptSegment], localSpeech: [MeetingTimeRange]? = nil
+    ) -> [MeetingTranscriptSegment] {
         let systemSegments = segments.filter { $0.source == .system }
         guard !systemSegments.isEmpty else { return segments }
         let systemTokenized = systemSegments.map { ($0.range, tokenize($0.text)) }
         return segments.filter { segment in
             guard segment.source == .microphone else { return true }
+            if segment.echoCancelled != true, let localSpeech,
+                localSpeech.reduce(0, { $0 + MeetingDiarization.overlap($1, segment.range) }) < minimumLocalSpeech
+            {
+                return false
+            }
             return !isEcho(segment, against: systemTokenized)
         }
     }
@@ -47,6 +65,13 @@ public enum MeetingEchoFilter {
             !tokens.isEmpty && range.end >= windowStart && range.start <= windowEnd
         }
         guard !overlapping.isEmpty else { return false }
+
+        if segment.echoCancelled == true {
+            guard micTokens.count >= cancelledMinimumWords else { return false }
+            let ordered = overlapping.sorted { $0.0.start < $1.0.start }.flatMap(\.1)
+            let matched = MeetingWordAligner.align(micTokens, ordered).count
+            return Double(matched) >= Double(micTokens.count) * cancelledOrderedThreshold
+        }
 
         var sysTokenSet = Set<String>()
         for (_, tokens) in overlapping {

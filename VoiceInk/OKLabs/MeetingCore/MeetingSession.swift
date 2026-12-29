@@ -40,16 +40,19 @@ public struct MeetingTranscriptSegment: Codable, Equatable, Sendable, Identifiab
     public let range: MeetingTimeRange
     public let text: String
     public let isFinal: Bool
+    /// Transcribed from microphone audio without the call's sound; nil for system audio and older recordings.
+    public let echoCancelled: Bool?
 
     public init(
         id: UUID = UUID(), source: MeetingAudioSource, range: MeetingTimeRange,
-        text: String, isFinal: Bool
+        text: String, isFinal: Bool, echoCancelled: Bool? = nil
     ) {
         self.id = id
         self.source = source
         self.range = range
         self.text = text
         self.isFinal = isFinal
+        self.echoCancelled = echoCancelled
     }
 }
 

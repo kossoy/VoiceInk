@@ -28,10 +28,17 @@ public struct MeetingDiarization: Codable, Equatable, Sendable {
     /// Seconds it took, for diagnostics.
     public let processingSeconds: TimeInterval
     public let turns: [MeetingSpeakerTurn]
+    /// Cluster ID -> participant, when the voices were matched to people (`MeetingVoiceprints`).
+    /// nil after blind clustering, whose clusters are named by majority vote (`MeetingSpeakerNaming`).
+    public let clusterNames: [String: String]?
+    /// Where the raw microphone track holds the user's own speech and not only the call's echo.
+    /// nil when that is unknown or the microphone was cleaned while recording.
+    public let localSpeech: [MeetingTimeRange]?
 
     public init(
         engine: String, createdAt: Date = Date(), audioSeconds: TimeInterval,
-        processingSeconds: TimeInterval, turns: [MeetingSpeakerTurn]
+        processingSeconds: TimeInterval, turns: [MeetingSpeakerTurn],
+        clusterNames: [String: String]? = nil, localSpeech: [MeetingTimeRange]? = nil
     ) {
         schemaVersion = Self.currentSchemaVersion
         self.engine = engine
@@ -39,6 +46,8 @@ public struct MeetingDiarization: Codable, Equatable, Sendable {
         self.audioSeconds = audioSeconds
         self.processingSeconds = processingSeconds
         self.turns = turns.sorted { $0.range.start < $1.range.start }
+        self.clusterNames = clusterNames
+        self.localSpeech = localSpeech
     }
 
     /// Cluster IDs ordered by first appearance, which numbers them "Speaker 1", "Speaker 2", ...
@@ -74,6 +83,7 @@ public struct MeetingDiarization: Codable, Equatable, Sendable {
             _ = try MeetingTimeRange(start: turn.range.start, end: turn.range.end)
             guard !turn.clusterID.isEmpty else { throw MeetingSessionError.unsupportedCheckpoint }
         }
+        for range in localSpeech ?? [] { _ = try MeetingTimeRange(start: range.start, end: range.end) }
     }
 
     static func overlap(_ a: MeetingTimeRange, _ b: MeetingTimeRange) -> TimeInterval {

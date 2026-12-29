@@ -12,8 +12,12 @@ public struct MeetingAudioJob: Codable, Identifiable, Equatable, Sendable {
     /// Transient failures of this chunk so far (auto-retried). Absent in job files written
     /// before auto-retry, decoded as 0.
     public var attempts: Int = 0
+    /// See `MeetingAudioChunk.echoCancelled`. Absent in job files of raw microphone audio.
+    public var echoCancelled: Bool?
 
-    private enum CodingKeys: String, CodingKey { case id, source, range, modelKey, language, state, error, attempts }
+    private enum CodingKeys: String, CodingKey {
+        case id, source, range, modelKey, language, state, error, attempts, echoCancelled
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -25,6 +29,7 @@ public struct MeetingAudioJob: Codable, Identifiable, Equatable, Sendable {
         state = try c.decode(State.self, forKey: .state)
         error = try c.decodeIfPresent(String.self, forKey: .error)
         attempts = try c.decodeIfPresent(Int.self, forKey: .attempts) ?? 0
+        echoCancelled = try c.decodeIfPresent(Bool.self, forKey: .echoCancelled)
     }
 
     public init(chunk: MeetingAudioChunk, modelKey: String, language: String?) {
@@ -34,6 +39,7 @@ public struct MeetingAudioJob: Codable, Identifiable, Equatable, Sendable {
         self.modelKey = modelKey
         self.language = language
         state = .pending
+        echoCancelled = chunk.echoCancelled ? true : nil
     }
 }
 

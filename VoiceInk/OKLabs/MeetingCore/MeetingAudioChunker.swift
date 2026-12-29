@@ -4,6 +4,15 @@ public struct MeetingAudioChunk: Sendable {
     public let source: MeetingAudioSource
     public let range: MeetingTimeRange
     public let samples: [Int16]
+    /// The call's sound was removed (`MeetingEchoCanceller`): this is the user's own speech.
+    public var echoCancelled = false
+
+    public init(source: MeetingAudioSource, range: MeetingTimeRange, samples: [Int16], echoCancelled: Bool = false) {
+        self.source = source
+        self.range = range
+        self.samples = samples
+        self.echoCancelled = echoCancelled
+    }
 }
 
 /// A bounded energy gate, not speaker diarization. One instance per audio source.

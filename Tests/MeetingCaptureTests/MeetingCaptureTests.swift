@@ -54,6 +54,18 @@ final class MeetingCaptureTests: XCTestCase {
         XCTAssertEqual(MeetingMicrophoneMode.current(defaults), .plain)
     }
 
+    func testEchoCancellationIsOnUnlessTurnedOffOrLeftToVoiceProcessing() throws {
+        let suite = "MeetingCaptureTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertTrue(MeetingMicrophoneMode.cancelsEcho(defaults))
+        defaults.set(true, forKey: "oklabs.meeting.voiceProcessing")
+        XCTAssertFalse(MeetingMicrophoneMode.cancelsEcho(defaults))
+        defaults.set(false, forKey: "oklabs.meeting.voiceProcessing")
+        defaults.set(false, forKey: "oklabs.meeting.echoCancellation")
+        XCTAssertFalse(MeetingMicrophoneMode.cancelsEcho(defaults))
+    }
+
     func testNativeStereoMicrophoneResamplesTo16KMono() throws {
         let capture = MeetingAudioCapture()
         let sample = try buffer(rate: 48_000, channels: 2, seconds: 1, value: 0.25)
@@ -202,6 +214,7 @@ final class MeetingCaptureTests: XCTestCase {
         XCTAssertNotNil(result.error)
         XCTAssertEqual(chunks.count, 1)
         XCTAssertEqual(chunks[0].samples.count, 16_000)
+        XCTAssertTrue(chunks[0].echoCancelled)
     }
 
     @MainActor
