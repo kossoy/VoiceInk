@@ -266,12 +266,34 @@ class TranscriptionPipeline {
             vocabularyPreparation.finish()
             let errorDescription = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
 
-            if let nativeAppleError = error as? NativeAppleTranscriptionService.ServiceError,
-                nativeAppleError.shouldShowNotification
-            {
+            let failureMessage = String(format: String(localized: "Transcription Failed: %@"), errorDescription)
+
+            // Stay quiet for cancels, silent recordings and accidental taps.
+            // Prefer the capture's frame count: the asset metadata load can stall even for a local WAV.
+            let recordedDuration: TimeInterval
+            if transcription.duration > 0 {
+                recordedDuration = transcription.duration
+            } else {
+                recordedDuration = await AudioFileMetadata.duration(for: audioURL)
+            }
+            let isAccidentalTap = recordedDuration < 0.5
+            var isSilentRecording = false
+            if case .noSpeechDetected? = error as? CloudTranscriptionError { isSilentRecording = true }
+
+            #if OKLABS
+            // Not for a user cancel. Replaces upstream's plain notice so only one error pill shows.
+            let showsFailureNotice = OKLabsSettings.notifiesOnFailure
+                && !(error is NativeAppleTranscriptionService.ServiceError)
+                && !(error is CancellationError)
+                && !shouldCancel()
+            #else
+            let showsFailureNotice = false
+            #endif
+
+            if !showsFailureNotice, !shouldCancel(), !(error is CancellationError), !isSilentRecording, !isAccidentalTap {
                 await MainActor.run {
                     NotificationManager.shared.showNotification(
-                        title: errorDescription,
+                        title: failureMessage,
                         type: .error,
                         duration: 5.0
                     )
@@ -279,8 +301,7 @@ class TranscriptionPipeline {
             }
 
             #if OKLABS
-            // Not for a user cancel: upstream shows nothing and overwrites the record.
-            if !(error is NativeAppleTranscriptionService.ServiceError), !(error is CancellationError), !shouldCancel() {
+            if showsFailureNotice {
                 FailureNotice.show(
                     description: errorDescription,
                     audioURL: audioURL,
@@ -292,7 +313,7 @@ class TranscriptionPipeline {
             }
             #endif
 
-            transcription.text = String(format: String(localized: "Transcription Failed: %@"), errorDescription)
+            transcription.text = failureMessage
             transcription.rawText = nil
             transcription.transcriptionStatus = TranscriptionStatus.failed.rawValue
         }

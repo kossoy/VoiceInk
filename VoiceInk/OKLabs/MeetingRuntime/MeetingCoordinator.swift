@@ -662,7 +662,7 @@ extension MeetingFailureSignal {
                 self = MeetingFailureSignal(error: inner)
                 if urlErrorCode == nil && httpStatus == nil { isGenericNetwork = true }
             case .missingAPIKey, .invalidAPIKey, .audioFileNotFound, .unsupportedProvider, .unsupportedModel,
-                .dataEncodingError, .noTranscriptionReturned:
+                .dataEncodingError, .noTranscriptionReturned, .noSpeechDetected:
                 isKnownPermanent = true
             }
         case let kit as LLMKitError:
