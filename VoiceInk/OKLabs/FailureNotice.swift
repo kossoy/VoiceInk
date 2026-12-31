@@ -4,8 +4,8 @@ import os
 
 /// OKLabs fork: tell the user when a cloud transcription fails.
 ///
-/// Upstream only notifies for Apple Speech errors and otherwise writes
-/// "Transcription Failed: …" into History. The recording stays in History either
+/// Replaces upstream's plain failure notification, which has no Retry and stays quiet
+/// for silent recordings and accidental taps. The recording stays in History either
 /// way; "Retry" transcribes it again in batch and copies the text to the
 /// clipboard (it never pastes at the cursor, like upstream's retry shortcut).
 @MainActor
