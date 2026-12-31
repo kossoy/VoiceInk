@@ -148,12 +148,13 @@ elif action == "open-resolver-pr":
     branch = os.environ["HEAD_REF"]
     if not re.fullmatch(r"oklabs/auto-resolve/[0-9a-f]{10}", branch):
         sys.exit("Invalid resolver branch")
-    upstream = git("rev-parse", "HEAD^2")
-    if not upstream.startswith(branch.rsplit("/", 1)[1]):
-        sys.exit("Resolver branch does not match the merge's upstream parent")
     existing = next((pr for pr in pages("pulls", state="open", base="main")
                      if pr["head"]["ref"] == branch and pr["head"]["repo"]["full_name"] == repo), None)
+    # A follow-up fix pushed to an open resolver PR is not a merge commit and needs nothing here.
     if not existing:
+        upstream = git("rev-parse", "HEAD^2")
+        if not upstream.startswith(branch.rsplit("/", 1)[1]):
+            sys.exit("Resolver branch does not match the merge's upstream parent")
         pr = api("pulls", "POST", {"base": "main", "head": branch, "title": git("log", "-1", "--format=%s"),
                                    "body": git("log", "-1", "--format=%b") + "\n\nMerge with a merge commit to retain upstream ancestry."})
         notify(f"Auto-resolver opened [PR #{pr['number']}]({pr['html_url']}) for `{upstream}`.")
